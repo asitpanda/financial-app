@@ -11,12 +11,20 @@ export const transactionSchema = z.object({
   source: z.string().trim().optional(),
   destination: z.string().trim().optional(),
   goalId: z.string().optional().nullable(),
+  investmentId: z.string().optional().nullable(),
   date: z.custom<ConfigType>(
     (value) => Boolean(value) && dayjs(value as ConfigType).isValid(),
     "Date is required",
   ),
   notes: z.string().optional(),
 }).superRefine((values, context) => {
+  if (values.investmentId) {
+    if (!values.goalId) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["goalId"], message: "Select a goal to link an investment" });
+    }
+    return;
+  }
+
   if (values.type === "INCOME" || values.type === "EXPENSE") {
     if (!values.category) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ["category"], message: "Category is required" });
@@ -49,6 +57,7 @@ export const createDefaultTransactionForm = (): TransactionFormState => ({
   source: "",
   destination: "",
   goalId: "",
+  investmentId: "",
   date: dayjs(),
   notes: "",
 });
@@ -85,6 +94,7 @@ export const toTransactionFormState = (
         ? String(initialValues.destinationAccountId)
         : "",
     goalId: initialValues.goalId != null ? String(initialValues.goalId) : "",
+    investmentId: "",
     date: normalizedDate,
     notes: initialValues.notes || "",
   };
@@ -100,6 +110,7 @@ export const validateTransactionSavePayload = (
     source: payload.source,
     destination: payload.destination,
     goalId: payload.goalId != null ? String(payload.goalId) : undefined,
+    investmentId: payload.investmentId != null ? String(payload.investmentId) : undefined,
     date: payload.date,
     notes: payload.notes,
   });

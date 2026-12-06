@@ -44,6 +44,11 @@ interface DrawerInitialValues extends Partial<TransactionRecord> {
   sourceAccountId?: number | null;
 }
 
+interface InvestmentLinkOption {
+  id: string | number;
+  name?: string;
+}
+
 interface TransactionsAddEditDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -52,6 +57,7 @@ interface TransactionsAddEditDrawerProps {
   ) => Promise<string | null | void> | string | null | void;
   categories?: TransactionCategory[];
   goals?: DrawerGoalRecord[];
+  investments?: InvestmentLinkOption[];
   initialValues?: DrawerInitialValues | null;
   title?: string;
   submitLabel?: string;
@@ -69,6 +75,7 @@ export default function TransactionsAddEditDrawer({
   onSubmit,
   categories = [],
   goals = [],
+  investments = [],
   initialValues = null,
   title = "Add Transaction",
   submitLabel = "Save",
@@ -95,9 +102,23 @@ export default function TransactionsAddEditDrawer({
   });
 
   const selectedType = watch("type");
-  const showCategory = selectedType === "INCOME" || selectedType === "EXPENSE";
-  const showSource = selectedType === "EXPENSE" || selectedType === "TRANSFER";
-  const showDestination = selectedType === "INCOME" || selectedType === "TRANSFER";
+  const selectedGoalId = watch("goalId");
+  const selectedInvestmentId = watch("investmentId");
+  const linkingInvestment = Boolean(selectedInvestmentId);
+  const showInvestmentLink = investments.length > 0 && Boolean(selectedGoalId);
+  const showCategory = !linkingInvestment && (selectedType === "INCOME" || selectedType === "EXPENSE");
+  const showSource = !linkingInvestment && (selectedType === "EXPENSE" || selectedType === "TRANSFER");
+  const showDestination = !linkingInvestment && (selectedType === "INCOME" || selectedType === "TRANSFER");
+  const investmentOptions = useMemo(
+    () => [
+      { value: "none", label: "No linked investment" },
+      ...investments.map((investment) => ({
+        value: String(investment.id),
+        label: investment.name || `Investment ${investment.id}`,
+      })),
+    ],
+    [investments],
+  );
 
   const getErrorMessage = (message: unknown): string | undefined =>
     typeof message === "string" ? message : undefined;
@@ -230,6 +251,7 @@ export default function TransactionsAddEditDrawer({
       date: dayjs(values.date).toDate(),
       source: values.source,
       goalId: values.goalId || null,
+      investmentId: values.goalId ? values.investmentId || null : null,
       notes: values.notes || "",
     };
 
@@ -411,11 +433,14 @@ export default function TransactionsAddEditDrawer({
                 <LabeledSelectField
                   labelText="Goal"
                   value={field.value || "none"}
-                  onChange={(event: SelectChangeLikeEvent) =>
+                  onChange={(event: SelectChangeLikeEvent) => {
                     field.onChange(
                       event.target.value === "none" ? "" : event.target.value,
-                    )
-                  }
+                    );
+                    if (event.target.value === "none") {
+                      setValue("investmentId", "", { shouldDirty: true });
+                    }
+                  }}
                   options={goalOptions}
                 />
               )}
@@ -433,6 +458,28 @@ export default function TransactionsAddEditDrawer({
               )}
             />
           </Box>
+
+          {showInvestmentLink ? (
+            <Controller
+              name="investmentId"
+              control={control}
+              render={({ field }) => (
+                <LabeledSelectField
+                  labelText="Contribute via investment (Optional)"
+                  value={field.value || "none"}
+                  onChange={(event: SelectChangeLikeEvent) =>
+                    field.onChange(event.target.value === "none" ? "" : event.target.value)
+                  }
+                  options={investmentOptions}
+                  helperText={
+                    linkingInvestment
+                      ? "Recorded as an investment contribution from the investment's linked account, and counted toward this goal."
+                      : undefined
+                  }
+                />
+              )}
+            />
+          ) : null}
 
           <LabeledTextareaField
             labelText="Notes"

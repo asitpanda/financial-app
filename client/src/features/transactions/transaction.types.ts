@@ -93,4 +93,5 @@ export interface TransactionSavePayload {
   date?: Date | string;
   notes?: string;
   goalId?: string | number | null;
+  investmentId?: string | number | null;
 }

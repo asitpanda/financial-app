@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent } from '@testing-library/react';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../../test/test-utils';
 import { useNotificationStore } from '../../../store/notificationStore';
 import RecordInvestmentActivityModal from './RecordInvestmentActivityModal';
@@ -13,6 +14,20 @@ const mocks = vi.hoisted(() => ({
   realizeInvestmentBenefit: vi.fn(),
   quickRealizeInvestmentBenefit: vi.fn(),
   skipContribution: vi.fn(),
+  getPage: vi.fn(),
+}));
+
+vi.mock('../../goals/useGoals', () => ({
+  useGoals: () => ({
+    data: [
+      { id: 5, name: 'Daughter education', trackingMode: 'SAVINGS' },
+      { id: 6, name: 'Buy car', trackingMode: 'PURCHASE' },
+    ],
+  }),
+}));
+
+vi.mock('../../transactions/transactions.api', () => ({
+  default: { getPage: mocks.getPage },
 }));
 
 vi.mock('../hooks/useContributionPlans', () => ({
@@ -74,6 +89,14 @@ beforeEach(() => {
   mocks.realizeInvestmentBenefit.mockResolvedValue({});
   mocks.quickRealizeInvestmentBenefit.mockResolvedValue({});
   mocks.skipContribution.mockResolvedValue({});
+  mocks.getPage.mockResolvedValue({
+    data: [
+      { id: 50, type: 'TRANSFER', amount: 1500, date: '2026-11-05T00:00:00.000Z', sourceAccountId: 7, goalId: null, investment: null, notes: 'SSY Nov' },
+      { id: 51, type: 'TRANSFER', amount: 900, date: '2026-11-06T00:00:00.000Z', sourceAccountId: 7, goalId: 5, investment: null },
+      { id: 52, type: 'INVESTMENT', amount: 700, date: '2026-11-07T00:00:00.000Z', sourceAccountId: 7, goalId: null, investment: { id: 1, name: 'Other' } },
+      { id: 53, type: 'INCOME', amount: 300, date: '2026-11-08T00:00:00.000Z', sourceAccountId: null, goalId: null, investment: null },
+    ],
+  });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -113,6 +136,118 @@ describe('RecordInvestmentActivityModal', () => {
     expect(pushNotification).toHaveBeenCalledWith({
       type: 'success',
       message: 'Contribution recorded successfully',
+    });
+  });
+
+  it('sends the selected savings goal with a new contribution and offers no purchase goals', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    fireEvent.mouseDown(screen.getByLabelText('Goal (Optional)'));
+    expect(screen.queryByRole('option', { name: 'Buy car' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Daughter education' }));
+    await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+
+    expect(mocks.recordContribution).toHaveBeenCalledWith(expect.objectContaining({ goalId: 5, amount: 125 }));
+  });
+
+  describe('linking an existing transaction', () => {
+    const openExisting = async (user: ReturnType<typeof userEvent.setup>, overrides = {}) => {
+      renderModal({ contributionPlan: undefined, ...overrides });
+      await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));
+      fireEvent.mouseDown(await screen.findByLabelText('Transaction'));
+    };
+
+    it('lists only unlinked payments from the funding account', async () => {
+      const user = userEvent.setup();
+      await openExisting(user);
+
+      expect(await screen.findByRole('option', { name: /SSY Nov/ })).toBeInTheDocument();
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+      expect(mocks.getPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: 7 }));
+    });
+
+    it('links the chosen transaction without sending amount or date and ignores the account balance', async () => {
+      const user = userEvent.setup();
+      await openExisting(user, { accounts: [{ ...accounts[0], currentBalance: 10 }] });
+
+      await user.click(await screen.findByRole('option', { name: /SSY Nov/ }));
+      expect(screen.getByLabelText('Amount')).toHaveAttribute('readonly');
+      expect(screen.queryByText(/Insufficient balance/)).not.toBeInTheDocument();
+      fireEvent.mouseDown(screen.getByLabelText('Goal (Optional)'));
+      await user.click(screen.getByRole('option', { name: 'Daughter education' }));
+      await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+
+      expect(mocks.recordContribution).toHaveBeenCalledWith({
+        investmentId: 'investment-1',
+        existingTransactionId: 50,
+        goalId: 5,
+        notes: undefined,
+      });
+    });
+
+    it('keeps the modal open and shows the server error when linking is rejected', async () => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      mocks.recordContribution.mockRejectedValueOnce({ response: { data: { message: 'This transaction is already linked to investment activity.' } } });
+      await openExisting(user, { onClose });
+
+      await user.click(await screen.findByRole('option', { name: /SSY Nov/ }));
+      await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+
+      expect(await screen.findByText('This transaction is already linked to investment activity.')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('explains when no unlinked payment exists', async () => {
+      mocks.getPage.mockResolvedValue({ data: [] });
+      const user = userEvent.setup();
+      renderModal({ contributionPlan: undefined });
+      await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));
+
+      expect(await screen.findByText(/No unlinked payments found from Primary Account/)).toBeInTheDocument();
+    });
+
+    it('restores the new-payment rules when switching back', async () => {
+      const user = userEvent.setup();
+      renderModal({ accounts: [{ ...accounts[0], currentBalance: 100 }] });
+      await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));
+      expect(screen.queryByText(/Insufficient balance/)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'New payment' }));
+      expect(screen.getByText(/Insufficient balance in Primary Account/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Amount')).not.toHaveAttribute('readonly', '');
+      expect(screen.getByRole('button', { name: 'Record Contribution' })).toBeDisabled();
+    });
+
+    it('does not offer the link toggle or goal when editing or recording other activity', async () => {
+      const user = userEvent.setup();
+      renderModal({ contributionPlan: undefined });
+      await user.click(screen.getByRole('button', { name: 'Withdrawal' }));
+
+      expect(screen.queryByRole('button', { name: 'Link existing transaction' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Goal (Optional)')).not.toBeInTheDocument();
+    });
+
+    it('requires a transaction and shows an existing goal read-only', async () => {
+      const user = userEvent.setup();
+      await openExisting(user);
+
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+      expect(screen.getByText('Enter a positive amount.')).toBeInTheDocument();
+      expect(mocks.recordContribution).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(screen.getByLabelText('Transaction'));
+      await user.click(await screen.findByRole('option', { name: /900/ }));
+      expect(screen.getByDisplayValue('Daughter education')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Goal (Optional)')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+      expect(mocks.recordContribution).toHaveBeenCalledWith({
+        investmentId: 'investment-1',
+        existingTransactionId: 51,
+        notes: undefined,
+      });
     });
   });
 

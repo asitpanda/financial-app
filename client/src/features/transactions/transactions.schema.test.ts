@@ -21,7 +21,30 @@ describe("createDefaultTransactionForm", () => {
   });
 });
 
+describe("investment-linked payload validation", () => {
+  it("passes a goal-linked investment payload without account or category", () => {
+    expect(() => validateTransactionSavePayload({ type: "TRANSFER", amount: 100, date: new Date(), goalId: 4, investmentId: 9 })).not.toThrow();
+  });
+
+  it("rejects an investment link without a goal and keeps rules for plain transfers", () => {
+    expect(() => validateTransactionSavePayload({ type: "TRANSFER", amount: 100, date: new Date(), investmentId: 9 })).toThrow();
+    expect(() => validateTransactionSavePayload({ type: "TRANSFER", amount: 100, date: new Date(), goalId: 4 })).toThrow();
+  });
+
+  it("never prefills an investment link when editing an existing transaction", () => {
+    expect(toTransactionFormState({ goalId: 4, investmentId: 9 } as never).investmentId).toBe("");
+  });
+});
+
 describe("transactionSchema", () => {
+  it("skips category and account rules for an investment-linked goal contribution", () => {
+    const base = { type: "TRANSFER", amount: 500, date: dayjs(), investmentId: "7" } as const;
+
+    expect(transactionSchema.safeParse({ ...base, goalId: "5" }).success).toBe(true);
+    const withoutGoal = transactionSchema.safeParse({ ...base, goalId: "" });
+    expect(withoutGoal.success).toBe(false);
+  });
+
   it("accepts valid income, expense, and transfer forms", () => {
     const common = { amount: "25.50", date: "2026-01-15" };
 

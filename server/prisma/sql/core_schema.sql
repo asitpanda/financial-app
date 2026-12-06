@@ -308,6 +308,7 @@ FROM (
     ('RETIREMENT', 'NPS', 'NPS', 42, 'INVESTMENT'),
     ('RETIREMENT', 'EPF', 'EPF', 43, 'INVESTMENT'),
     ('RETIREMENT', 'PENSION_PLAN', 'Pension Plan', 44, 'INVESTMENT'),
+    ('RETIREMENT', 'SSY', 'Sukanya Samriddhi (SSY)', 45, 'INVESTMENT'),
     -- Kept as a generic/legacy bucket for existing rows; prefer the finer categories below for new products.
     ('INSURANCE', 'LIFE_INSURANCE', 'Life Insurance', 51, 'INSURANCE_SAVINGS'),
     ('INSURANCE', 'ULIP', 'ULIP', 52, 'INSURANCE_SAVINGS'),

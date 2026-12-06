@@ -40,6 +40,27 @@ describe('useContributionPlans', () => {
     expect(withdrawal).toHaveBeenCalledWith({ investmentId: '1', amount: 25 });
   });
 
+  it('refreshes goal progress after a contribution but not after a failure', async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const record = vi.spyOn(plansApi, 'recordInvestmentContribution').mockResolvedValueOnce({ id: 1 });
+    const { result } = renderHook(() => useRecordInvestmentContribution(), { wrapper: createWrapper(queryClient) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ investmentId: '1', goalId: 5, existingTransactionId: 50 });
+    });
+    expect(record).toHaveBeenCalledWith({ investmentId: '1', goalId: 5, existingTransactionId: 50 });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['goals'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] });
+
+    invalidate.mockClear();
+    record.mockRejectedValueOnce(new Error('already linked'));
+    await act(async () => {
+      await expect(result.current.mutateAsync({ investmentId: '1', existingTransactionId: 50 })).rejects.toThrow('already linked');
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('covers recurring plan, skip, income, and event update/delete mutations', async () => {
     vi.spyOn(plansApi, 'updateContributionPlan').mockResolvedValue({ id: 1 });
     vi.spyOn(plansApi, 'skipCurrentContributionPlan').mockResolvedValue({ id: 1 });

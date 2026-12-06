@@ -22,6 +22,10 @@ function createRepository() {
     financialAccount: {
       findUnique: vi.fn().mockResolvedValue({ openingBalance: 0 }),
     },
+    goal: {
+      findUnique: vi.fn().mockResolvedValue({ id: 5, trackingMode: 'SAVINGS' }),
+      update: vi.fn(),
+    },
     investmentEvent: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -326,18 +330,48 @@ describe('EventPrismaRepository', () => {
       );
     });
 
-    it('rejects edits to a linked transaction that belongs to a goal workflow', async () => {
+    it('adjusts the goal progress when a goal-tagged linked transaction amount changes', async () => {
       prisma.$transaction.mockImplementation(async (callback: (transaction: unknown) => Promise<unknown>) =>
         callback(prisma),
       );
-      prisma.investmentEvent.findUnique.mockResolvedValue(eventRow({ linkedTransactionId: 31 }));
-      prisma.investmentEvent.update.mockResolvedValue(eventRow());
-      prisma.transaction.update.mockResolvedValue({ goalId: 5, sourceAccountId: null, destinationAccountId: null });
+      prisma.investmentEvent.findUnique.mockResolvedValue(eventRow({ linkedTransactionId: 31, amount: new Prisma.Decimal('100') }));
+      prisma.investmentEvent.update.mockResolvedValue(eventRow({ amount: new Prisma.Decimal('150') }));
+      prisma.transaction.update.mockResolvedValue({ goalId: 5, type: 'INVESTMENT', sourceAccountId: null, destinationAccountId: null });
 
-      await expect(repository.update('3', { notes: 'updated' } as never)).rejects.toThrow(
-        'Goal-linked activity must be managed through its owning workflow.',
-      );
-      expect(prisma.transaction.aggregate).not.toHaveBeenCalled();
+      await repository.update('3', { amount: 150 } as never);
+
+      expect(prisma.goal.update).toHaveBeenCalledWith({
+        where: { id: 5 },
+        data: { currentAmount: { increment: 50 } },
+      });
+    });
+  });
+
+  describe('goal progress on linked transaction edits', () => {
+    const runUpdate = async (transactionRow: Record<string, unknown>, before: string, after: string, goal: Record<string, unknown> | null = { id: 5, trackingMode: 'SAVINGS' }) => {
+      prisma.$transaction.mockImplementation(async (callback: (transaction: unknown) => Promise<unknown>) => callback(prisma));
+      prisma.investmentEvent.findUnique.mockResolvedValue(eventRow({ linkedTransactionId: 31, amount: new Prisma.Decimal(before) }));
+      prisma.investmentEvent.update.mockResolvedValue(eventRow({ amount: new Prisma.Decimal(after) }));
+      prisma.transaction.update.mockResolvedValue({ sourceAccountId: null, destinationAccountId: null, ...transactionRow });
+      prisma.goal.findUnique.mockResolvedValue(goal);
+      await repository.update('3', { amount: Number(after) } as never);
+    };
+
+    it('reduces the goal when the contribution is lowered', async () => {
+      await runUpdate({ goalId: 5, type: 'INVESTMENT' }, '100', '60');
+      expect(prisma.goal.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { currentAmount: { increment: -40 } } });
+    });
+
+    it('leaves goals alone for transactions without a goal, purchase goals, or missing goals', async () => {
+      await runUpdate({ goalId: null, type: 'INVESTMENT' }, '100', '150');
+      await runUpdate({ goalId: 5, type: 'INVESTMENT' }, '100', '150', { id: 5, trackingMode: 'PURCHASE' });
+      await runUpdate({ goalId: 5, type: 'INVESTMENT' }, '100', '150', null);
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('does not change the goal when only notes change', async () => {
+      await runUpdate({ goalId: 5, type: 'TRANSFER' }, '100', '100');
+      expect(prisma.goal.update).not.toHaveBeenCalled();
     });
   });
 
@@ -367,7 +401,7 @@ describe('EventPrismaRepository', () => {
       expect(prisma.investmentEvent.delete).toHaveBeenCalledWith({ where: { id: 3 } });
     });
 
-    it('deletes a linked transaction and rejects goal-owned activity', async () => {
+    it('deletes a linked transaction and removes its goal contribution', async () => {
       prisma.$transaction.mockImplementation(async (callback: (transaction: unknown) => Promise<unknown>) =>
         callback(prisma),
       );
@@ -383,12 +417,15 @@ describe('EventPrismaRepository', () => {
       expect(prisma.transaction.delete).toHaveBeenCalledWith({ where: { id: 31 } });
       expect(prisma.financialAccount.findUnique).toHaveBeenCalledWith({ where: { id: 4 } });
       expect(prisma.transaction.aggregate).toHaveBeenCalledTimes(2);
+      expect(prisma.goal.update).not.toHaveBeenCalled();
 
-      prisma.investmentEvent.findUnique.mockResolvedValue(eventRow({ linkedTransactionId: 32 }));
-      prisma.transaction.delete.mockResolvedValue({ goalId: 5, destinationAccountId: null });
-      await expect(repository.delete('3')).rejects.toThrow(
-        'Goal-linked activity must be managed through its owning workflow.',
-      );
+      prisma.investmentEvent.findUnique.mockResolvedValue(eventRow({ linkedTransactionId: 32, amount: new Prisma.Decimal('123.45') }));
+      prisma.transaction.delete.mockResolvedValue({ goalId: 5, type: 'INVESTMENT', destinationAccountId: null });
+      await repository.delete('3');
+      expect(prisma.goal.update).toHaveBeenCalledWith({
+        where: { id: 5 },
+        data: { currentAmount: { increment: -123.45 } },
+      });
     });
   });
 });

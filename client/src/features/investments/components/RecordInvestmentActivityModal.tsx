@@ -37,6 +37,9 @@ import {
   useRealizeInvestmentBenefit,
   useUpdateInvestmentBenefit,
 } from '../hooks/useInvestmentBenefits';
+import { useQuery } from '@tanstack/react-query';
+import { useGoals } from '../../goals/useGoals';
+import transactionApi from '../../transactions/transactions.api';
 import { useNotificationStore } from '../../../store/notificationStore';
 import { INVESTMENT_EVENT_TYPES } from '../../../types/investmentEventTypes';
 
@@ -139,9 +142,13 @@ export default function RecordInvestmentActivityModal({
   const [benefitType, setBenefitType] = useState('MATURITY');
   const [destinationAccountId, setDestinationAccountId] = useState('');
   const [notes, setNotes] = useState('');
+  const [goalId, setGoalId] = useState('');
+  const [paymentSource, setPaymentSource] = useState('new');
+  const [existingTransactionId, setExistingTransactionId] = useState('');
   const [error, setError] = useState('');
   const [action, setAction] = useState(null);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const { data: goalList } = useGoals();
   const recordContribution = useRecordInvestmentContribution();
   const recordWithdrawal = useRecordInvestmentWithdrawal();
   const recordIncomeCredit = useRecordInvestmentIncomeCredit();
@@ -153,6 +160,12 @@ export default function RecordInvestmentActivityModal({
   const skipContribution = useSkipCurrentInvestmentContribution();
   const pushNotification = useNotificationStore((state) => state.pushNotification);
   const pending = Boolean(action);
+  const goalOptions = [
+    { value: '', label: 'No linked goal' },
+    ...(Array.isArray(goalList) ? goalList : [])
+      .filter((goal) => !goal.trackingMode || goal.trackingMode === 'SAVINGS')
+      .map((goal) => ({ value: String(goal._id || goal.id), label: goal.name || 'Untitled Goal' })),
+  ];
   const modeConfig = MODES[mode];
   const recurringContributionPlan = contributionPlan ?? investment?.activeContributionPlan;
   const isRecurringContributionAmountLocked = mode === 'contribution' && (
@@ -172,8 +185,22 @@ export default function RecordInvestmentActivityModal({
     (resolvedAccountId ? `Account ${resolvedAccountId}` : 'No linked account');
   const availableBalance = Number(linkedAccount?.currentBalance ?? 0);
   const requestedContributionAmount = Number(amount);
+  const linkingExisting = mode === 'contribution' && !isEditing && paymentSource === 'existing';
+  const { data: candidatePage, isFetching: loadingCandidates } = useQuery({
+    queryKey: ['transactions', 'investment-link-candidates', resolvedAccountId],
+    queryFn: () => transactionApi.getPage({ page: 1, limit: 100, accountId: Number(resolvedAccountId), sortBy: 'date', sortDirection: 'desc' }),
+    enabled: open && linkingExisting && Boolean(resolvedAccountId),
+  });
+  const candidateTransactions = (candidatePage?.data || []).filter((tx) =>
+    !tx.investment &&
+    ['EXPENSE', 'TRANSFER', 'INVESTMENT'].includes(tx.type) &&
+    Number(tx.sourceAccountId) === Number(resolvedAccountId));
+  const selectedCandidate = candidateTransactions.find((tx) => String(tx.id) === existingTransactionId);
+  const candidateGoal = selectedCandidate?.goalId
+    ? (Array.isArray(goalList) ? goalList : []).find((goal) => String(goal._id || goal.id) === String(selectedCandidate.goalId))
+    : null;
   const hasInsufficientContributionBalance =
-    mode === 'contribution' && !isEditing &&
+    mode === 'contribution' && !isEditing && !linkingExisting &&
     requestedContributionAmount > 0 &&
     requestedContributionAmount > availableBalance;
   const hasLinkedAccount = Boolean(resolvedAccountId);
@@ -250,6 +277,9 @@ export default function RecordInvestmentActivityModal({
     setBenefitType('MATURITY');
     setDestinationAccountId(resolvedAccountId);
     setNotes('');
+    setGoalId('');
+    setPaymentSource('new');
+    setExistingTransactionId('');
     setError('');
     setAction(null);
     setConfirmationOpen(false);
@@ -269,7 +299,12 @@ export default function RecordInvestmentActivityModal({
       return;
     }
 
-    if (mode === 'contribution' && !isEditing && numericAmount > availableBalance) {
+    if (linkingExisting && !selectedCandidate) {
+      setError('Select the transaction to link.');
+      return;
+    }
+
+    if (mode === 'contribution' && !isEditing && !linkingExisting && numericAmount > availableBalance) {
       setError(`Insufficient balance in ${accountLabel}. Available: ${formatCurrency(availableBalance)}.`);
       return;
     }
@@ -296,7 +331,7 @@ export default function RecordInvestmentActivityModal({
 
     setAction('record');
     setError('');
-    const signature = JSON.stringify({ investmentId: investment.id, planId: contributionPlan?.id, mode, amount: numericAmount, date, notes });
+    const signature = JSON.stringify({ investmentId: investment.id, planId: contributionPlan?.id, mode, amount: numericAmount, date, notes, goalId, existingTransactionId });
     if (activityRequest.current.signature !== signature) {
       activityRequest.current = { signature, requestId: crypto.randomUUID() };
     }
@@ -369,11 +404,20 @@ export default function RecordInvestmentActivityModal({
             notes,
           },
         });
+      } else if (mode === 'contribution' && linkingExisting) {
+        await recordContribution.mutateAsync({
+          investmentId: String(investment.id),
+          existingTransactionId: Number(existingTransactionId),
+          ...(contributionPlan?.id ? { contributionPlanId: String(contributionPlan.id) } : {}),
+          ...(goalId && !selectedCandidate?.goalId ? { goalId: Number(goalId) } : {}),
+          notes: notes || undefined,
+        });
       } else if (mode === 'contribution') {
         await recordContribution.mutateAsync({
           requestId: activityRequest.current.requestId,
           investmentId: String(investment.id),
           ...(contributionPlan?.id ? { contributionPlanId: String(contributionPlan.id) } : {}),
+          ...(goalId ? { goalId: Number(goalId) } : {}),
           amount: numericAmount,
           transactionDate: date,
           notes: notes || `Contribution for ${investment.name}`,
@@ -588,7 +632,49 @@ export default function RecordInvestmentActivityModal({
             />
           ) : null}
 
+          {mode === 'contribution' && !isEditing ? (
+            <ToggleButtonGroup
+              exclusive
+              fullWidth
+              size="small"
+              value={paymentSource}
+              onChange={(_event, next) => {
+                if (!next || pending) return;
+                setPaymentSource(next);
+                setExistingTransactionId('');
+                setAmount(next === 'new' && recurringContributionPlan?.amount ? String(recurringContributionPlan.amount) : '');
+                setError('');
+              }}
+            >
+              <ToggleButton value="new" sx={{ textTransform: 'none' }}>New payment</ToggleButton>
+              <ToggleButton value="existing" sx={{ textTransform: 'none' }}>Link existing transaction</ToggleButton>
+            </ToggleButtonGroup>
+          ) : null}
+
+          {linkingExisting ? (
+            <LabeledSelectField
+              labelText="Transaction"
+              value={existingTransactionId}
+              onChange={(event) => {
+                const tx = candidateTransactions.find((item) => String(item.id) === event.target.value);
+                setExistingTransactionId(event.target.value);
+                setAmount(tx ? String(tx.amount) : '');
+                setDate(tx ? dayjs(tx.date).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'));
+              }}
+              options={candidateTransactions.map((tx) => ({
+                value: String(tx.id),
+                label: `${formatDate(tx.date)} · ${formatCurrency(tx.amount)}${tx.notes ? ` · ${tx.notes}` : ''}`,
+              }))}
+              helperText={loadingCandidates
+                ? 'Loading transactions...'
+                : candidateTransactions.length
+                  ? `Only unlinked payments from ${accountLabel} are listed. No new money is deducted.`
+                  : `No unlinked payments found from ${accountLabel}.`}
+            />
+          ) : null}
+
           <LabeledDateField
+            disabled={linkingExisting}
             labelText={modeConfig.dateLabel}
             value={date ? dayjs(date) : null}
             onChange={(value) => setDate(value ? value.format('YYYY-MM-DD') : '')}
@@ -598,12 +684,29 @@ export default function RecordInvestmentActivityModal({
             currencyCode={investment?.currency || 'INR'}
             value={amount}
             onValueChange={setAmount}
-            slotProps={{ input: { readOnly: isRecurringContributionAmountLocked } }}
+            slotProps={{ input: { readOnly: isRecurringContributionAmountLocked || linkingExisting } }}
           />
           {hasInsufficientContributionBalance ? (
             <Alert severity="error">
               Insufficient balance in {accountLabel}. Available: {formatCurrency(availableBalance)}.
             </Alert>
+          ) : null}
+          {linkingExisting && candidateGoal ? (
+            <LabeledTextField
+              labelText="Goal"
+              value={candidateGoal.name || 'Linked goal'}
+              helperText="This transaction already counts toward this goal."
+              slotProps={{ input: { readOnly: true } }}
+            />
+          ) : null}
+          {mode === 'contribution' && !isEditing && !(linkingExisting && selectedCandidate?.goalId) ? (
+            <LabeledSelectField
+              labelText="Goal (Optional)"
+              value={goalId}
+              onChange={(event) => setGoalId(event.target.value)}
+              options={goalOptions}
+              helperText="Counts this contribution toward the selected savings goal."
+            />
           ) : null}
           <LabeledTextareaField
             labelText="Notes (Optional)"

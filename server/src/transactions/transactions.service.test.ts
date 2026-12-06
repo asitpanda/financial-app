@@ -35,8 +35,9 @@ function createService() {
   };
   const transaction = {
     investmentEvent: { findFirst: vi.fn().mockResolvedValue(null) },
-    transaction: { findFirst: vi.fn() },
+    transaction: { findFirst: vi.fn(), update: vi.fn() },
     investment: { findFirst: vi.fn() },
+    goal: { findFirst: vi.fn(), update: vi.fn() },
     investmentContributionPlan: { findFirst: vi.fn().mockResolvedValue(null) },
     financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 9, currency: 'USD' }) },
   };
@@ -431,6 +432,186 @@ describe('TransactionsService', () => {
       );
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
         isolationLevel: 'Serializable',
+      });
+    });
+
+    it('tags the single cash transaction with a savings goal', async () => {
+      transaction.investment.findFirst.mockResolvedValue(investment());
+      transaction.goal.findFirst.mockResolvedValue({ id: 5, trackingMode: 'SAVINGS' });
+      repository.create.mockResolvedValue({ id: 22 });
+      investmentEventsService.create.mockResolvedValue({ id: 31 });
+
+      await service.recordContribution(contributionInput({ goalId: 5 }) as never, 42);
+
+      expect(transaction.goal.findFirst).toHaveBeenCalledWith({ where: { id: 5, userId: 42 } });
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'INVESTMENT', goalId: 5 }), 42, transaction);
+    });
+
+    it('still enforces account balance and open status when a goal is supplied', async () => {
+      transaction.investment.findFirst.mockResolvedValue(investment());
+      transaction.goal.findFirst.mockResolvedValue({ id: 5, trackingMode: 'SAVINGS' });
+      await expect(
+        service.recordContribution(contributionInput({ goalId: 5, amount: 5_000 }) as never, 42),
+      ).rejects.toThrow('Insufficient balance');
+      expect(repository.create).not.toHaveBeenCalled();
+
+      transaction.investment.findFirst.mockResolvedValue(investment({ status: 'closed' }));
+      await expect(service.recordContribution(contributionInput({ goalId: 5 }) as never, 42)).rejects.toThrow('Closed investments');
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('creates a plain contribution with no goal when none is supplied', async () => {
+      transaction.investment.findFirst.mockResolvedValue(investment());
+      repository.create.mockResolvedValue({ id: 22 });
+      investmentEventsService.create.mockResolvedValue({ id: 31 });
+      await service.recordContribution(contributionInput() as never, 42);
+      expect(transaction.goal.findFirst).not.toHaveBeenCalled();
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ goalId: null }), 42, transaction);
+    });
+
+    it('rejects reusing a request ID with a different goal', async () => {
+      transaction.investmentEvent.findFirst.mockResolvedValue({
+        id: 31, investmentId: 7, recurringPlanId: null, linkedTransactionId: 22, eventType: InvestmentEventType.CONTRIBUTION,
+        eventDate: new Date('2026-10-25T00:00:00.000Z'), amount: { toNumber: () => 75 }, pricePerUnit: null, netAmount: null,
+      });
+      transaction.transaction.findFirst.mockResolvedValue({ id: 22, goalId: 8 });
+
+      await expect(
+        service.recordContribution(
+          contributionInput({ requestId: '3f66f0d7-4676-4c9f-b1d8-975fccd83ba7', goalId: 5 }) as never,
+          42,
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('rejects an unknown goal or a purchase goal without creating activity', async () => {
+      transaction.investment.findFirst.mockResolvedValue(investment());
+      transaction.goal.findFirst.mockResolvedValueOnce(null);
+      await expect(service.recordContribution(contributionInput({ goalId: 5 }) as never, 42)).rejects.toThrow(BadRequestException);
+
+      transaction.goal.findFirst.mockResolvedValueOnce({ id: 5, trackingMode: 'PURCHASE' });
+      await expect(service.recordContribution(contributionInput({ goalId: 5 }) as never, 42)).rejects.toThrow(
+        'Investment contributions can only count toward savings goals.',
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    describe('attaching an existing transaction', () => {
+      const existing = (overrides: Record<string, unknown> = {}) => ({
+        id: 50, type: 'TRANSFER', amount: 1000, goalId: null, sourceAccountId: 9,
+        date: new Date('2026-11-05T00:00:00.000Z'), ...overrides,
+      });
+      const attach = (overrides: Record<string, unknown> = {}) =>
+        service.recordContribution({ investmentId: '7', existingTransactionId: 50, ...overrides } as never, 42);
+
+      beforeEach(() => {
+        transaction.investment.findFirst.mockResolvedValue(investment());
+        transaction.transaction.findFirst.mockResolvedValue(existing());
+        transaction.investmentEvent.findFirst.mockResolvedValue(null);
+        investmentEventsService.create.mockResolvedValue({ id: 31 });
+      });
+
+      it('creates only the event using the transaction amount and date', async () => {
+        await expect(attach()).resolves.toMatchObject({ investmentEvent: { id: 31 } });
+
+        expect(repository.create).not.toHaveBeenCalled();
+        expect(financialAccountsService.findOne).not.toHaveBeenCalled();
+        expect(investmentEventsService.create).toHaveBeenCalledWith(
+          expect.objectContaining({ linkedTransactionId: '50', amount: 1000, eventDate: '2026-11-05' }),
+          42,
+          transaction,
+        );
+      });
+
+      it('assigns a goal only when the transaction has none and updates its progress', async () => {
+        transaction.goal.findFirst.mockResolvedValue({ id: 5, trackingMode: 'SAVINGS' });
+        await attach({ goalId: 5 });
+        expect(transaction.transaction.update).toHaveBeenCalledWith({ where: { id: 50 }, data: { goalId: 5 } });
+        expect(transaction.goal.update).toHaveBeenCalledWith({ where: { id: 5 }, data: { currentAmount: { increment: 1000 } } });
+
+        transaction.transaction.update.mockClear();
+        transaction.transaction.findFirst.mockResolvedValue(existing({ goalId: 8 }));
+        await attach({ goalId: 5 });
+        expect(transaction.transaction.update).not.toHaveBeenCalled();
+      });
+
+      it('rejects goal assignment on an expense and keeps an unrelated goal request atomic', async () => {
+        transaction.transaction.findFirst.mockResolvedValue(existing({ type: 'EXPENSE' }));
+        await expect(attach({ goalId: 5 })).rejects.toThrow('Expense transactions cannot count toward a savings goal.');
+        expect(transaction.transaction.update).not.toHaveBeenCalled();
+        expect(investmentEventsService.create).not.toHaveBeenCalled();
+      });
+
+      it('advances an explicitly selected plan only when the amount matches', async () => {
+        const plan = { id: 3, investmentId: 7, status: 'active', amount: 1000, nextDueDate: new Date('2026-12-05T00:00:00.000Z') };
+        contributionPlansService.findOne.mockResolvedValue(plan);
+        transaction.investmentContributionPlan.findFirst.mockResolvedValue(plan);
+        await attach({ contributionPlanId: '3' });
+        expect(contributionPlansService.advanceNextDueDate).toHaveBeenCalledWith(3, transaction);
+
+        contributionPlansService.advanceNextDueDate.mockClear();
+        transaction.investmentContributionPlan.findFirst.mockResolvedValue({ ...plan, amount: 500 });
+        await expect(attach({ contributionPlanId: '3' })).rejects.toThrow('does not match the recurring plan amount');
+        expect(contributionPlansService.advanceNextDueDate).not.toHaveBeenCalled();
+      });
+
+      it('does not touch a plan when none is selected', async () => {
+        await attach();
+        expect(contributionPlansService.advanceNextDueDate).not.toHaveBeenCalled();
+      });
+
+      it('scopes the lookup to the current user and returns the linked transaction with its goal', async () => {
+        transaction.goal.findFirst.mockResolvedValue({ id: 5, trackingMode: 'SAVINGS' });
+        const result = await attach({ goalId: 5 }) as { transaction: { goalId: number }; message: string };
+
+        expect(transaction.transaction.findFirst).toHaveBeenCalledWith({ where: { id: 50, userId: 42 } });
+        expect(result.transaction.goalId).toBe(5);
+        expect(result.message).toBe('Existing transaction linked to the investment');
+        expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+      });
+
+      it('records a premium for insurance-savings products', async () => {
+        transaction.investment.findFirst.mockResolvedValue(investment({ assetCategoryRef: { accountingTreatment: 'INSURANCE_SAVINGS' } }));
+        await attach();
+        expect(investmentEventsService.create).toHaveBeenCalledWith(
+          expect.objectContaining({ eventType: InvestmentEventType.PREMIUM }), 42, transaction,
+        );
+      });
+
+      it.each([
+        ['closed investment', () => transaction.investment.findFirst.mockResolvedValue(investment({ status: 'closed' })), 'Closed investments cannot be modified.'],
+        ['missing funding account', () => transaction.investment.findFirst.mockResolvedValue(investment({ accountId: null })), 'linked funding account'],
+        ['currency mismatch', () => transaction.financialAccount.findFirst.mockResolvedValue({ id: 9, currency: 'INR' }), 'investment currency'],
+        ['income transaction', () => transaction.transaction.findFirst.mockResolvedValue(existing({ type: 'INCOME' })), 'linked account'],
+        ['deposit into the funding account only', () => transaction.transaction.findFirst.mockResolvedValue(existing({ sourceAccountId: null, destinationAccountId: 9 })), 'linked account'],
+      ])('rejects linking for a %s without writing anything', async (_name, arrange, message) => {
+        arrange();
+        await expect(attach()).rejects.toThrow(message);
+        expect(investmentEventsService.create).not.toHaveBeenCalled();
+        expect(transaction.transaction.update).not.toHaveBeenCalled();
+        expect(transaction.goal.update).not.toHaveBeenCalled();
+      });
+
+      it('rejects an unknown or purchase goal before changing the transaction', async () => {
+        transaction.goal.findFirst.mockResolvedValueOnce(null);
+        await expect(attach({ goalId: 5 })).rejects.toThrow('Goal does not exist for this user');
+        transaction.goal.findFirst.mockResolvedValueOnce({ id: 5, trackingMode: 'PURCHASE' });
+        await expect(attach({ goalId: 5 })).rejects.toThrow('savings goals');
+        expect(transaction.transaction.update).not.toHaveBeenCalled();
+        expect(investmentEventsService.create).not.toHaveBeenCalled();
+      });
+
+      it('rejects transactions already linked, from another account, or missing', async () => {
+        transaction.investmentEvent.findFirst.mockResolvedValue({ id: 1 });
+        await expect(attach()).rejects.toThrow(ConflictException);
+
+        transaction.investmentEvent.findFirst.mockResolvedValue(null);
+        transaction.transaction.findFirst.mockResolvedValue(existing({ sourceAccountId: 3 }));
+        await expect(attach()).rejects.toThrow("linked account");
+
+        transaction.transaction.findFirst.mockResolvedValue(null);
+        await expect(attach()).rejects.toThrow(BadRequestException);
+        expect(investmentEventsService.create).not.toHaveBeenCalled();
       });
     });
 

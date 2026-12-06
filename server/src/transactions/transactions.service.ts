@@ -16,6 +16,7 @@ import { InvestmentRepository } from '../investments/repositories/investment.rep
 import { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 import { PrismaService } from '../database/prisma.service';
 import { buildPage } from '../common/listing/listing.utils';
+import { resolveGoalTransactionDelta } from '../goals/goal-progress';
 import type {
   TransactionListQuery,
   TransactionListRow,
@@ -190,6 +191,9 @@ export class TransactionsService {
 
   async recordContribution(recordContributionDto: RecordContributionDto, userId: number) {
     return this.prisma.$transaction(async (transactionClient) => {
+      if (recordContributionDto.existingTransactionId != null) {
+        return this.attachExistingTransaction(recordContributionDto, userId, transactionClient);
+      }
       const replay = await this.findRecordedActivity(recordContributionDto, userId, transactionClient, false);
       if (replay) return replay;
       const investment = await this.assertOpenInvestment(recordContributionDto.investmentId, userId, transactionClient);
@@ -213,12 +217,13 @@ export class TransactionsService {
         throw new BadRequestException('Recurring contribution amounts can only be changed from investment edit. Refresh to use the current plan amount.');
       }
       await this.assertMatchingAccountCurrency(sourceAccountId, investment.currency, userId, transactionClient);
+      const goalId = await this.resolveContributionGoalId(recordContributionDto.goalId, userId, transactionClient);
 
       // 1. Create Transaction
       const transactionDto: CreateTransactionDto = {
         type: 'INVESTMENT',
         categoryId: null,
-        goalId: null,
+        goalId,
         sourceAccountId,
         destinationAccountId: null,
         amount: recordContributionDto.amount,
@@ -326,6 +331,101 @@ export class TransactionsService {
     }, { isolationLevel: 'Serializable' });
   }
 
+  private async attachExistingTransaction(
+    recordContributionDto: RecordContributionDto,
+    userId: number,
+    transactionClient: Prisma.TransactionClient,
+  ) {
+    const investment = await this.assertOpenInvestment(recordContributionDto.investmentId, userId, transactionClient);
+    if (investment.accountId == null) {
+      throw new BadRequestException('Investment must have a linked funding account before recording a contribution.');
+    }
+    const transaction = await transactionClient.transaction.findFirst({
+      where: { id: Number(recordContributionDto.existingTransactionId), userId },
+    });
+    if (!transaction) {
+      throw new BadRequestException('The selected transaction does not exist.');
+    }
+    if (
+      !['EXPENSE', 'TRANSFER', 'INVESTMENT'].includes(transaction.type) ||
+      transaction.sourceAccountId !== Number(investment.accountId)
+    ) {
+      throw new BadRequestException("The transaction must be paid from the investment's linked account.");
+    }
+    const linkedEvent = await transactionClient.investmentEvent.findFirst({
+      where: { linkedTransactionId: transaction.id },
+    });
+    if (linkedEvent) {
+      throw new ConflictException('This transaction is already linked to investment activity.');
+    }
+    await this.assertMatchingAccountCurrency(Number(investment.accountId), investment.currency, userId, transactionClient);
+
+    const amount = Number(transaction.amount);
+    const eventDate = transaction.date.toISOString().slice(0, 10);
+    let goalId = transaction.goalId;
+    if (goalId == null && recordContributionDto.goalId != null) {
+      if (transaction.type === 'EXPENSE') {
+        throw new BadRequestException('Expense transactions cannot count toward a savings goal.');
+      }
+      goalId = await this.resolveContributionGoalId(recordContributionDto.goalId, userId, transactionClient);
+      await transactionClient.transaction.update({ where: { id: transaction.id }, data: { goalId } });
+      await transactionClient.goal.update({
+        where: { id: Number(goalId) },
+        data: { currentAmount: { increment: resolveGoalTransactionDelta(transaction, 'SAVINGS') } },
+      });
+    }
+
+    const hasExplicitPlan = String(recordContributionDto.contributionPlanId ?? '').trim() !== '';
+    const contributionPlanId = hasExplicitPlan
+      ? await this.resolveContributionPlanId(recordContributionDto, userId)
+      : null;
+    const contributionPlan = contributionPlanId == null
+      ? null
+      : await transactionClient.investmentContributionPlan.findFirst({
+        where: { id: contributionPlanId, investmentId: investment.id, status: 'active' },
+      });
+    if (contributionPlanId != null && !contributionPlan) {
+      throw new BadRequestException('The contribution plan is no longer active. Refresh and try again.');
+    }
+    if (contributionPlan && amount !== Number(contributionPlan.amount)) {
+      throw new BadRequestException('The transaction amount does not match the recurring plan amount.');
+    }
+
+    const investmentEvent = await this.investmentEventsService.create(
+      {
+        investmentId: String(recordContributionDto.investmentId),
+        linkedTransactionId: String(transaction.id),
+        recurringPlanId: contributionPlanId == null ? undefined : String(contributionPlanId),
+        dueDate: contributionPlan?.nextDueDate
+          ? new Date(contributionPlan.nextDueDate).toISOString().slice(0, 10)
+          : undefined,
+        eventType: investment.accountingTreatment === 'INVESTMENT'
+          ? InvestmentEventType.CONTRIBUTION
+          : InvestmentEventType.PREMIUM,
+        status: InvestmentEventStatus.CONFIRMED,
+        eventSource: InvestmentEventSource.MANUAL,
+        eventDate,
+        amount,
+        units: null,
+        pricePerUnit: null,
+        netAmount: amount,
+        notes: recordContributionDto.notes || `Linked to transaction ${transaction.id}`,
+        meta: { linkedTransactionId: transaction.id, attachedExisting: true },
+      },
+      userId,
+      transactionClient,
+    );
+    if (contributionPlanId != null) {
+      await this.contributionPlansService.advanceNextDueDate(contributionPlanId, transactionClient);
+    }
+
+    return {
+      transaction: { ...transaction, goalId },
+      investmentEvent,
+      message: 'Existing transaction linked to the investment',
+    };
+  }
+
   private async findRecordedActivity(
     request: RecordContributionDto | RecordWithdrawalDto,
     userId: number,
@@ -350,6 +450,10 @@ export class TransactionsService {
     const transaction = event.linkedTransactionId == null ? null
       : await transactionClient.transaction.findFirst({ where: { id: event.linkedTransactionId, userId } });
     if (!transaction) throw new ConflictException('Recorded activity is missing its linked cash transaction.');
+    const requestedGoalId = 'goalId' in request ? request.goalId : undefined;
+    if (requestedGoalId != null && transaction.goalId !== Number(requestedGoalId)) {
+      throw new ConflictException('This request ID has already been used for different investment activity.');
+    }
     return {
       transaction,
       investmentEvent: {
@@ -360,6 +464,22 @@ export class TransactionsService {
       },
       message: withdrawal ? 'Withdrawal recorded successfully' : 'Contribution recorded successfully',
     };
+  }
+
+  private async resolveContributionGoalId(
+    goalId: number | undefined,
+    userId: number,
+    transactionClient: Prisma.TransactionClient,
+  ): Promise<number | null> {
+    if (goalId == null) return null;
+    const goal = await transactionClient.goal.findFirst({ where: { id: goalId, userId } });
+    if (!goal) {
+      throw new BadRequestException(`Invalid goalId ${goalId}. Goal does not exist for this user.`);
+    }
+    if (goal.trackingMode !== 'SAVINGS') {
+      throw new BadRequestException('Investment contributions can only count toward savings goals.');
+    }
+    return goal.id;
   }
 
   private async resolveContributionPlanId(

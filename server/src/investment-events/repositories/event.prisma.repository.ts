@@ -7,6 +7,7 @@ import { UpdateInvestmentEventDto } from '../dto/update-investment-event.dto';
 import { IEventDataSourcePort } from './event.datasource.port';
 import { parseOptionalDateInput, parseRequiredDateInput } from '../../common/utils/date-input';
 import { syncInvestmentDerivedValues } from '../../investments/repositories/investment-valuation';
+import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
 
 const normalizeNullableNumber = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? null : Number(value);
@@ -178,9 +179,7 @@ export class EventPrismaRepository implements IEventDataSourcePort {
             notes: data.notes,
           },
         });
-        if (linkedTransaction.goalId != null) {
-          throw new BadRequestException('Goal-linked activity must be managed through its owning workflow.');
-        }
+        await this.adjustGoalProgress(tx, linkedTransaction, Number(existing.amount), Number(updated.amount));
         if (Number(updated.amount) > Number(existing.amount) && linkedTransaction.sourceAccountId != null) {
           await this.assertAccountBalance(tx, linkedTransaction.sourceAccountId);
         }
@@ -219,9 +218,7 @@ export class EventPrismaRepository implements IEventDataSourcePort {
 
       if (existing?.linkedTransactionId != null) {
         const linkedTransaction = await tx.transaction.delete({ where: { id: existing.linkedTransactionId } });
-        if (linkedTransaction.goalId != null) {
-          throw new BadRequestException('Goal-linked activity must be managed through its owning workflow.');
-        }
+        await this.adjustGoalProgress(tx, linkedTransaction, Number(existing.amount), 0);
         if (linkedTransaction.destinationAccountId != null) {
           await this.assertAccountBalance(tx, linkedTransaction.destinationAccountId);
         }
@@ -232,6 +229,22 @@ export class EventPrismaRepository implements IEventDataSourcePort {
         await this.assertPrincipalBalance(tx, existing.investmentId);
       }
     }, { isolationLevel: 'Serializable' });
+  }
+
+  private async adjustGoalProgress(
+    tx: Prisma.TransactionClient,
+    transaction: { goalId: number | null; type: string },
+    previousAmount: number,
+    nextAmount: number,
+  ) {
+    if (transaction.goalId == null) return;
+    const goal = await tx.goal.findUnique({ where: { id: transaction.goalId } });
+    if (!goal) return;
+    const delta =
+      resolveGoalTransactionDelta({ type: transaction.type, amount: nextAmount }, goal.trackingMode) -
+      resolveGoalTransactionDelta({ type: transaction.type, amount: previousAmount }, goal.trackingMode);
+    if (delta === 0) return;
+    await tx.goal.update({ where: { id: goal.id }, data: { currentAmount: { increment: delta } } });
   }
 
   private async assertPrincipalBalance(tx: Prisma.TransactionClient, investmentId: number) {

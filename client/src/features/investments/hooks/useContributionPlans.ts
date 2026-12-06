@@ -55,6 +55,7 @@ export const useRecordInvestmentContribution = () => {
     onSuccess: (_result, variables) => {
       invalidateInvestmentContributionQueries(queryClient, variables.investmentId);
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['goals'] });
     },
   });
 };

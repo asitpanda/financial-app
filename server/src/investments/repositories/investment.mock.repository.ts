@@ -56,6 +56,7 @@ const ASSET_CATEGORY_META_ID_BY_CODE: Record<string, number> = {
   ENDOWMENT: 37,
   TERM_INSURANCE: 38,
   RETURN_OF_PREMIUM_TERM: 39,
+  SSY: 40,
 };
 
 // Mirrors the accountingTreatment defaults seeded in core_schema.sql; category default, not a per-product override.

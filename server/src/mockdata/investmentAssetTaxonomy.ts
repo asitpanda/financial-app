@@ -356,6 +356,17 @@ const baseInvestmentAssetTaxonomyData: Omit<InvestmentAssetTaxonomyRecord, 'user
     createdAt: now,
     updatedAt: now,
   },
+  {
+    id: 41,
+    label: 'Sukanya Samriddhi (SSY)',
+    nodeType: 'type',
+    level: 2,
+    parentId: 3,
+    sortOrder: 2,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  },
 ];
 
 export const mockInvestmentAssetTaxonomyData: InvestmentAssetTaxonomyRecord[] =

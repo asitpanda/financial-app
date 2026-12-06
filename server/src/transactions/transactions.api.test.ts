@@ -230,6 +230,51 @@ describe('Transactions API', () => {
       );
     });
 
+    it('accepts an existing transaction without amount or date and transforms ids', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/api/transactions/contributions/record')
+        .send({ investmentId: '7', existingTransactionId: '50', goalId: '5' });
+
+      expect(response.status).toBe(201);
+      expect(transactionsService.recordContribution).toHaveBeenCalledWith(
+        expect.objectContaining({ investmentId: '7', existingTransactionId: 50, goalId: 5 }),
+        7,
+      );
+    });
+
+    it('still requires amount and date when no existing transaction is supplied', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/api/transactions/contributions/record')
+        .send({ investmentId: '7', goalId: 5 });
+
+      expect(response.status).toBe(400);
+      expect(transactionsService.recordContribution).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['goalId 0', { goalId: 0 }],
+      ['negative goalId', { goalId: -3 }],
+      ['fractional goalId', { goalId: 1.5 }],
+      ['non-numeric goalId', { goalId: 'abc' }],
+      ['zero existingTransactionId', { existingTransactionId: 0 }],
+      ['fractional existingTransactionId', { existingTransactionId: 2.5 }],
+    ])('rejects %s', async (_name, extra) => {
+      const response = await request(app.getHttpServer())
+        .post('/api/transactions/contributions/record')
+        .send({ investmentId: '7', amount: 75, transactionDate: '2026-10-25', ...extra });
+
+      expect(response.status).toBe(400);
+      expect(transactionsService.recordContribution).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid date even when the existing transaction id is absent', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/api/transactions/contributions/record')
+        .send({ investmentId: '7', amount: 75, transactionDate: 'yesterday' });
+
+      expect(response.status).toBe(400);
+    });
+
     it('rejects a non-positive contribution amount', async () => {
       const response = await request(app.getHttpServer())
         .post('/api/transactions/contributions/record')

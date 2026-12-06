@@ -410,7 +410,7 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
   async delete(id: number, userId: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const existingTransaction = await tx.transaction.findFirst({
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        where: { id, userId },
       });
 
       if (!existingTransaction) return;
@@ -430,7 +430,7 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
           },
         });
       }
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async findByDateRange(userId: number, startDate: Date, endDate: Date): Promise<TransactionRecord[]> {

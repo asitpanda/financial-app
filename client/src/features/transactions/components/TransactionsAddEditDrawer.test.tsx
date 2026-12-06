@@ -39,6 +39,38 @@ describe("TransactionsAddEditDrawer", () => {
     expect(screen.queryByText("Source account")).not.toBeInTheDocument();
   });
 
+  it("hides the investment link until a goal is chosen, then submits without account fields", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(null);
+
+    renderWithProviders(
+      <TransactionsAddEditDrawer
+        open
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+        goals={[{ id: 4, name: "Daughter education" } as never]}
+        investments={[{ id: 9, name: "SSY" }]}
+      />,
+    );
+
+    expect(screen.queryByText("Contribute via investment (Optional)")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("combobox", { name: "Goal" }));
+    await user.click(screen.getByRole("option", { name: "Daughter education" }));
+    await user.click(screen.getByRole("combobox", { name: "Contribute via investment (Optional)" }));
+    await user.click(screen.getByRole("option", { name: "SSY" }));
+
+    expect(screen.queryByText("Source account")).not.toBeInTheDocument();
+    expect(screen.queryByText("Category")).not.toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Enter amount"), "1500");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ goalId: "4", investmentId: "9", amount: 1500 }),
+    ));
+  });
+
   it("does not submit an expense until required fields are valid", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

@@ -56,6 +56,9 @@ interface TransactionsAddEditDrawerProps {
   title?: string;
   submitLabel?: string;
   submitError?: string;
+  submitting?: boolean;
+  submitDisabled?: boolean;
+  onRetry?: () => void;
 }
 
 type SelectChangeLikeEvent = { target: { value: string } };
@@ -70,6 +73,9 @@ export default function TransactionsAddEditDrawer({
   title = "Add Transaction",
   submitLabel = "Save",
   submitError = "",
+  submitting = false,
+  submitDisabled = false,
+  onRetry,
 }: TransactionsAddEditDrawerProps) {
   const [sourceOptions, setSourceOptions] = useState<SourceOption[]>([]);
   const [localSubmitError, setLocalSubmitError] = useState("");
@@ -208,6 +214,7 @@ export default function TransactionsAddEditDrawer({
   }, [open, initialValues, reset]);
 
   const submit = handleSubmit(async (values) => {
+    if (submitting || submitDisabled) return;
     setLocalSubmitError("");
 
     const normalizedCategoryName = values.category?.trim().toLowerCase();
@@ -243,10 +250,10 @@ export default function TransactionsAddEditDrawer({
         gap: 1.5,
       }}
     >
-      <Button type="button" variant="outlined" onClick={onClose}>
+      <Button type="button" variant="outlined" onClick={onClose} disabled={submitting}>
         Cancel
       </Button>
-      <Button type="submit" form="transaction-form" variant="contained">
+      <Button type="submit" form="transaction-form" variant="contained" disabled={submitting || submitDisabled}>
         {submitLabel}
       </Button>
     </Box>
@@ -263,7 +270,7 @@ export default function TransactionsAddEditDrawer({
       <Box component="form" id="transaction-form" noValidate onSubmit={submit}>
         <Stack spacing={1.5}>
           {resolvedSubmitError ? (
-            <Alert severity="error">{resolvedSubmitError}</Alert>
+            <Alert severity="error" action={onRetry ? <Button onClick={onRetry}>Retry</Button> : undefined}>{resolvedSubmitError}</Alert>
           ) : null}
 
           <Box

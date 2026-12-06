@@ -1,11 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { GoalTrackingMode, Prisma } from '@prisma/client';
 import type { GoalRecord } from '../goal.types';
 import { PrismaService } from '../../database/prisma.service';
 import { IGoalDataSourcePort } from './goal.datasource.port';
 import { CreateGoalDto } from '../dto/create-goal.dto';
 import { UpdateGoalDto } from '../dto/update-goal.dto';
 import { parseOptionalDateInput } from '../../common/utils/date-input';
+import { resolveGoalTransactionDelta } from '../goal-progress';
 
 type GoalWriteInput = Partial<CreateGoalDto> & { deadline?: string | Date | null };
 type GoalSanitizedWriteData = {
@@ -16,6 +17,8 @@ type GoalSanitizedWriteData = {
   icon?: string;
   targetAmount?: number;
   currentAmount?: number;
+  openingAmount?: number;
+  trackingMode?: GoalTrackingMode;
   deadline?: Date | null;
 };
 
@@ -32,6 +35,8 @@ export class GoalPrismaRepository implements IGoalDataSourcePort {
       icon: data?.icon,
       targetAmount: data?.targetAmount,
       currentAmount: data?.currentAmount,
+      openingAmount: data?.openingAmount,
+      trackingMode: data?.trackingMode,
       deadline: parseOptionalDateInput(data?.deadline, 'deadline'),
     };
   }
@@ -45,7 +50,9 @@ export class GoalPrismaRepository implements IGoalDataSourcePort {
       description: sanitized.description ?? null,
       icon: sanitized.icon ?? null,
       targetAmount: data.targetAmount,
-      currentAmount: sanitized.currentAmount || 0,
+      currentAmount: sanitized.openingAmount ?? sanitized.currentAmount ?? 0,
+      openingAmount: sanitized.openingAmount ?? sanitized.currentAmount ?? 0,
+      trackingMode: sanitized.trackingMode ?? GoalTrackingMode.SAVINGS,
       deadline: sanitized.deadline,
       startDate: new Date(),
       userId,
@@ -70,19 +77,26 @@ export class GoalPrismaRepository implements IGoalDataSourcePort {
   }
 
   async update(id: number, data: UpdateGoalDto, userId: number): Promise<GoalRecord | null> {
-    const existing = await this.prisma.goal.findFirst({
-      where: { id, userId },
-    });
-
-    if (!existing) return null;
-
-    const sanitized = this.sanitizeGoalData(data);
-    const updateData: Prisma.GoalUncheckedUpdateInput = sanitized;
-
-    return this.prisma.goal.update({
-      where: { id },
-      data: updateData,
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.goal.findFirst({
+        where: { id, userId },
+        include: { transactions: true },
+      });
+      if (!existing) return null;
+      if (data.currentAmount !== undefined && data.currentAmount !== existing.currentAmount) {
+        throw new BadRequestException('Goal progress is calculated. Edit openingAmount instead.');
+      }
+      const sanitized = this.sanitizeGoalData(data);
+      const trackingMode = sanitized.trackingMode ?? existing.trackingMode;
+      const openingAmount = sanitized.openingAmount ?? existing.openingAmount;
+      const currentAmount = openingAmount + existing.transactions.reduce(
+        (total, transaction) => total + resolveGoalTransactionDelta(transaction, trackingMode), 0,
+      );
+      return tx.goal.update({
+        where: { id },
+        data: { ...sanitized, trackingMode, openingAmount, currentAmount },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async delete(id: number, userId: number): Promise<void> {

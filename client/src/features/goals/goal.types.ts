@@ -1,3 +1,13 @@
+export enum GoalTrackingMode {
+  SAVINGS = 'SAVINGS',
+  PURCHASE = 'PURCHASE',
+}
+
+export const GOAL_TRACKING_MODE_OPTIONS = [
+  { value: GoalTrackingMode.SAVINGS, label: 'Savings' },
+  { value: GoalTrackingMode.PURCHASE, label: 'Purchase' },
+];
+
 export interface Goal {
   id: string;
   name: string;
@@ -8,6 +18,8 @@ export interface Goal {
   icon?: string;
   targetAmount: number;
   currentAmount: number;
+  openingAmount?: number;
+  trackingMode?: GoalTrackingMode;
   startDate?: string;
   deadline?: string;
   userId: string;
@@ -23,6 +35,8 @@ export interface CreateGoalDto {
   icon?: string;
   targetAmount: number;
   currentAmount?: number;
+  openingAmount?: number;
+  trackingMode?: GoalTrackingMode;
   deadline?: string;
 }
 
@@ -40,6 +54,8 @@ export interface GoalSavePayload {
   icon?: string;
   targetAmount?: number;
   currentAmount?: number;
+  openingAmount?: number;
+  trackingMode?: GoalTrackingMode;
   deadline?: Date | string;
 }
 

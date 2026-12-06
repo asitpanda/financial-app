@@ -441,6 +441,21 @@ This keeps reporting, contribution totals, expenses, portfolio inclusion, and va
 
 ## 7. Cross-cutting runtime contracts
 
+### Contextual transaction entry
+
+- Goals and Transactions reuse `TransactionCreateDrawer` for creation. It owns
+  reference-data loading, save orchestration, pending/error handling, and notifications;
+  `TransactionsAddEditDrawer` owns the common form and validation.
+- Goal-originated creation stays on Goals and receives an explicit goal prop. The
+  drawer state's `entityId` is unset during creation and never doubles as a goal ID.
+  Save or cancel restores the originating goal view.
+- Purchase goals default to Expense; Savings goals default to Transfer. Goal and
+  category are prefilled, the form defaults to today, and account and amount remain
+  user choices. Refunds and withdrawals use the form's explicit transaction type.
+- Transaction mutations invalidate transaction, goal list/detail, and Dashboard
+  queries. Save awaits refresh before returning to the goal. Screens do not add a
+  second manual reload for transaction creation.
+
 ### Request logging
 
 The server generates or propagates `x-request-id`, returns it in the response, and includes it in request/response logs. Sensitive keys are sanitized. `LOG_FORMAT=json` enables machine-readable logs.

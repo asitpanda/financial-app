@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, useQuery } from '@tanstack/react-query';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../test/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Dashboard from './Dashboard';
@@ -211,16 +211,31 @@ describe('Dashboard', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Submit Investment' })).not.toBeInTheDocument());
   });
 
-  it('invalidates the transactions query after a successful quick add', async () => {
+  it('refreshes Dashboard accounts and transaction data after a successful quick add', async () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient();
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
     vi.mocked(saveTransaction).mockResolvedValue({ id: 'tx-1', type: 'INCOME', amount: 10 } as never);
-    vi.mocked(useDashboard).mockReturnValue({ data: { ...emptyData, categories: [{ id: 'category-1', name: 'Salary' }], accounts: [{ id: 'account-1', name: 'Savings' }] }, loading: false, error: null } as never);
+    const initialData = { ...emptyData, categories: [{ id: 'category-1', name: 'Salary' }], accounts: [{ id: 'account-1', name: 'Savings' }] };
+    const refreshedAccounts = [{ id: 'account-1', name: 'Savings', currentBalance: 110 }];
+    vi.mocked(getFinancialAccounts).mockResolvedValue(refreshedAccounts as never);
+    vi.mocked(useDashboard).mockImplementation(() => {
+      const query = useQuery({
+        queryKey: ['dashboard', 'page-data'],
+        queryFn: async () => ({ ...initialData, accounts: await getFinancialAccounts() }),
+        initialData,
+        staleTime: Infinity,
+      });
+      return { ...query, loading: query.isLoading } as never;
+    });
 
     renderDashboard(queryClient);
     await user.click(screen.getAllByRole('button', { name: 'Add Transaction' })[0]);
     await user.click(screen.getByRole('button', { name: 'Submit Transaction' }));
     await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['transactions'] }));
+    await waitFor(() => expect(getFinancialAccounts).toHaveBeenCalledOnce());
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+    await waitFor(() => expect(queryClient.getQueryData(['dashboard', 'page-data'])).toMatchObject({ accounts: refreshedAccounts }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Submit Transaction' })).not.toBeInTheDocument());
   });
 });

@@ -55,11 +55,13 @@ vi.mock('./components/GoalViewDrawer', () => ({
     open,
     onClose,
     onEdit,
+    onAddTransaction,
     goal,
   }: {
     open: boolean;
     onClose: () => void;
     onEdit: (goal: GoalRecord) => void;
+    onAddTransaction: (goal: GoalRecord) => void;
     goal: GoalRecord | null;
   }) =>
     open ? (
@@ -67,11 +69,21 @@ vi.mock('./components/GoalViewDrawer', () => ({
         <h2>{goal?.name}</h2>
         <button onClick={onClose}>Close Goal Drawer</button>
         <button onClick={() => goal && onEdit(goal)}>Edit Viewed Goal</button>
+        <button onClick={() => goal && onAddTransaction(goal)}>Add Viewed Goal Transaction</button>
       </section>
     ) : null,
 }));
 
 vi.mock('../../hooks/useHeaderAction', () => ({ useHeaderAction: vi.fn() }));
+vi.mock('../transactions/components/TransactionCreateDrawer', () => ({
+  default: ({ open, goal, onClose, onSaved }: {
+    open: boolean; goal: GoalRecord; onClose: () => void; onSaved: () => void;
+  }) => open ? <section data-testid="goal-transaction-drawer">
+    <span>{goal.id}</span>
+    <button onClick={onClose}>Cancel Goal Transaction</button>
+    <button onClick={onSaved}>Save Goal Transaction</button>
+  </section> : null,
+}));
 vi.mock('../../hooks/useViewportTableHeight', () => ({
   useViewportTableHeight: () => 500,
 }));
@@ -128,6 +140,21 @@ describe('Goals', () => {
     expect(screen.getByRole('button', { name: 'Add Goal' })).toBeInTheDocument();
   });
 
+  it.each(['Cancel', 'Save'])('returns to the selected goal after %s without leaving Goals', async (action) => {
+    const user = userEvent.setup();
+    mockState.pageData = { ...mockState.pageData, goals };
+    useDrawerStore.setState({ open: true, type: 'goal', mode: 'view', entityId: 'goal-1' });
+    renderWithProviders(<Goals />);
+    await user.click(screen.getByRole('button', { name: 'Add Viewed Goal Transaction' }));
+    expect(screen.getByTestId('goal-transaction-drawer')).toBeInTheDocument();
+    expect(useDrawerStore.getState().entityId).toBeUndefined();
+    expect(screen.queryByTestId('goal-view-drawer')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: `${action} Goal Transaction` }));
+    expect(screen.getByTestId('goal-view-drawer')).toBeInTheDocument();
+    expect(useDrawerStore.getState()).toMatchObject({ type: 'goal', mode: 'view', entityId: 'goal-1' });
+    expect(screen.queryByTestId('goal-transaction-drawer')).not.toBeInTheDocument();
+  });
+
   it('shows a loading state while page data is being fetched', () => {
     mockState.pageData = { ...mockState.pageData, goals, loading: true };
     renderWithProviders(<Goals />);
@@ -152,7 +179,7 @@ describe('Goals', () => {
     renderWithProviders(<Goals />);
 
     expect(screen.getByText('Total Goal Target')).toBeInTheDocument();
-    expect(screen.getByText('Saved So Far')).toBeInTheDocument();
+    expect(screen.getByText('Achieved So Far')).toBeInTheDocument();
     expect(screen.getByText('Completed Goals')).toBeInTheDocument();
     expect(screen.getByText('Goal Progress Overview')).toBeInTheDocument();
     expect(screen.getByText('Upcoming Deadlines')).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { CreateTransactionDto } from '../dto/create-transaction.dto';
 import { UpdateTransactionDto } from '../dto/update-transaction.dto';
 import { mockTransactionsStore as mockTransactions } from '../../mockdata/transactions';
 import { mockGoalsStore } from '../../mockdata/goals';
+import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
 import type { TransactionRecord } from '../transaction.types';
 import type {
   TransactionGoalDeltaSource,
@@ -18,15 +19,15 @@ const normalizeNullableNumber = (value?: string | number | null) =>
 
 const resolveGoalDelta = (transaction: TransactionGoalDeltaSource) => {
   if (!transaction?.goalId) return 0;
-  const amount = Number(transaction.amount || 0);
-  return transaction.type === 'EXPENSE' ? -amount : amount;
+  const goal = mockGoalsStore.find((item) => item.id === transaction.goalId);
+  return resolveGoalTransactionDelta(transaction, goal?.trackingMode);
 };
 
 const applyGoalDelta = (goalId: number | null | undefined, delta: number, userId: number) => {
   if (!goalId || delta === 0) return;
   const goal = mockGoalsStore.find((item) => item.id === goalId && item.userId === userId);
   if (!goal) return;
-  goal.currentAmount = Math.max(0, Number(goal.currentAmount || 0) + delta);
+  goal.currentAmount = Number(goal.currentAmount || 0) + delta;
   goal.updatedAt = new Date();
 };
 

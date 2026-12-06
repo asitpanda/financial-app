@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GoalMockRepository } from './goal.mock.repository';
+import { GoalTrackingMode } from '@prisma/client';
 
 function goalRecord(id: number, userId: number, overrides: Record<string, unknown> = {}) {
   return {
@@ -28,6 +29,7 @@ describe('GoalMockRepository', () => {
     vi.doMock('../../mockdata/goals', () => ({
       mockGoalsStore: [goalRecord(1, 1), goalRecord(2, 2)],
     }));
+    vi.doMock('../../mockdata/transactions', () => ({ mockTransactionsStore: [] }));
     const { GoalMockRepository: Repository } = await import('./goal.mock.repository');
     repository = new Repository();
   });
@@ -112,6 +114,17 @@ describe('GoalMockRepository', () => {
   });
 
   describe('update', () => {
+    it('preserves opening progress when changing savings to purchase tracking', async () => {
+      const { mockGoalsStore } = await import('../../mockdata/goals');
+      const { mockTransactionsStore } = await import('../../mockdata/transactions');
+      mockGoalsStore[0].currentAmount = -150000;
+      mockTransactionsStore.push({ id: 97, userId: 1, goalId: 1, type: 'EXPENSE', amount: 150000 } as never);
+      await expect(repository.update(1, { trackingMode: GoalTrackingMode.PURCHASE }, 1)).resolves.toMatchObject({
+        openingAmount: 0, currentAmount: 150000, trackingMode: GoalTrackingMode.PURCHASE,
+      });
+      await expect(repository.update(1, { currentAmount: 250000 }, 1)).rejects.toThrow('Edit openingAmount instead');
+    });
+
     it('clears nullable fields, preserves the existing icon fallback, and updates the timestamp', async () => {
       const updated = await repository.update(1, {
         description: null,

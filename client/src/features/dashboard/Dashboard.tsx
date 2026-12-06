@@ -11,7 +11,7 @@ import FinancialAccountFormDrawer from "../accounts/components/FinancialAccountF
 import InvestmentSaveDrawer from "../investments/components/InvestmentSaveDrawer";
 import { getFinancialAccounts } from "../accounts/financialAccounts.api";
 
-import { saveTransaction } from "../transactions/transactions.service";
+import { useSaveTransaction } from "../transactions/useTransactions";
 import { useSaveGoal } from "../goals/useGoals";
 import { createCategory } from "../categories/categories.api";
 import { getInvestmentCategoryOptions } from "../../utils/investmentHelpers";
@@ -77,6 +77,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     (state) => state.pushNotification,
   );
   const saveGoalMutation = useSaveGoal();
+  const saveTransactionMutation = useSaveTransaction();
 
   useEffect(() => {
     if (!dashboardData) return;
@@ -186,19 +187,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
 
   const handleAddTransaction = async (payload) => {
     try {
-      const created = await saveTransaction({ payload });
-      setTransactions((prev) => [
-        {
-          ...created,
-          category:
-            created?.category ||
-            created?.categoryLabelSnapshot ||
-            String(payload?.category || "").trim(),
-        },
-        ...prev,
-      ]);
-      // Bypasses useSaveTransaction, so the Transactions screen's cache needs a manual refresh
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      await saveTransactionMutation.mutateAsync({ payload });
       setShowAddTx(false);
       setError("");
       pushNotification({

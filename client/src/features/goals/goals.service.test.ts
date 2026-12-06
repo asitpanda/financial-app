@@ -26,7 +26,8 @@ describe('goals.service', () => {
       categoryId: 4,
       categoryLabelSnapshot: 'Savings',
       targetAmount: 1000,
-      currentAmount: 250,
+      openingAmount: 250,
+      trackingMode: 'SAVINGS',
       deadline: '2026-12-31T00:00:00.000Z',
     }));
   });

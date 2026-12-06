@@ -70,8 +70,11 @@ describe('GoalViewDrawer', () => {
 
     expect(screen.getByText('Emergency fund')).toBeInTheDocument();
     expect(screen.getByText('Transaction Contributions')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Transaction ID' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'tx-1' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'tx-2' })).toBeInTheDocument();
     expect(screen.getByText('+₹100')).toBeInTheDocument();
-    expect(screen.getByText('+₹25')).toBeInTheDocument();
+    expect(screen.getByText('-₹25')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit Goal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -80,5 +83,25 @@ describe('GoalViewDrawer', () => {
     expect(onEdit).toHaveBeenCalledWith(goal);
     expect(onDelete).toHaveBeenCalledWith(goal);
     expect(onAddTransaction).toHaveBeenCalledWith(goal);
+  });
+
+  it('shows an API expense as purchase progress without labeling it income', () => {
+    renderWithProviders(<GoalViewDrawer
+      open
+      goal={{ ...goal, trackingMode: 'PURCHASE', currentAmount: 600, category: undefined, categoryLabelSnapshot: 'Gifts' }}
+      onClose={vi.fn()}
+      onEdit={vi.fn()}
+      onDelete={vi.fn()}
+      onAddTransaction={vi.fn()}
+      onCreateGoal={vi.fn()}
+      onViewAllTransactions={vi.fn()}
+      transactions={[{ id: 'tx-1', goalId: 'goal-1', amount: 600, type: 'EXPENSE', date: '2026-02-01' }]}
+    />);
+    expect(screen.getByText('Purchased/Paid Amount')).toBeInTheDocument();
+    expect(screen.getByText('₹600 purchased/paid of ₹1,000')).toBeInTheDocument();
+    expect(screen.getByText('+₹600')).toBeInTheDocument();
+    expect(screen.getByText('Gifts')).toBeInTheDocument();
+    expect(screen.getByText('expense')).toBeInTheDocument();
+    expect(screen.queryByText('Income')).not.toBeInTheDocument();
   });
 });

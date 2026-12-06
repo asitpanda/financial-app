@@ -11,6 +11,8 @@ describe('goal schema', () => {
       icon: 'gift',
       targetAmount: '',
       currentAmount: '',
+      openingAmount: '',
+      trackingMode: 'SAVINGS',
       deadline: null,
     });
   });
@@ -67,5 +69,16 @@ describe('goal schema', () => {
     });
     expect(() => validateGoalSavePayload({ ...goal, targetAmount: 1 })).not.toThrow();
     expect(() => validateGoalSavePayload({ ...goal, targetAmount: 0 })).toThrow();
+  });
+
+  it('keeps a negative calculated balance out of editable opening progress', () => {
+    const form = toGoalFormState({
+      name: 'Buy gold', categoryLabelSnapshot: 'Gifts', targetAmount: 250000,
+      currentAmount: -150000, openingAmount: 0, trackingMode: 'SAVINGS',
+    });
+    expect(form).toMatchObject({ category: 'Gifts', currentAmount: '', openingAmount: 0, trackingMode: 'SAVINGS' });
+    expect(goalSchema.safeParse(form).success).toBe(true);
+    expect(goalSchema.safeParse({ ...form, openingAmount: -1 }).success).toBe(false);
+    expect(goalSchema.safeParse({ ...form, trackingMode: 'INVALID' }).success).toBe(false);
   });
 });

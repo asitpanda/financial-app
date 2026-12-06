@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsNumber, IsString, IsOptional, IsDateString } from 'class-validator';
+import { IsInt, IsNotEmpty, IsNumber, IsString, IsOptional, IsDateString, IsEnum, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
+import { GoalTrackingMode } from '@prisma/client';
 
 export class CreateGoalDto {
   @ApiProperty({ description: 'Goal name' })
@@ -38,6 +39,17 @@ export class CreateGoalDto {
   @IsOptional()
   @IsNumber()
   currentAmount?: number;
+
+  @ApiProperty({ enum: GoalTrackingMode, required: false, default: GoalTrackingMode.SAVINGS })
+  @IsOptional()
+  @IsEnum(GoalTrackingMode)
+  trackingMode?: GoalTrackingMode;
+
+  @ApiProperty({ description: 'Progress before linked transactions', required: false })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  openingAmount?: number;
 
   @ApiProperty({ description: 'Deadline', required: false })
   @IsOptional()

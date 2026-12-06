@@ -9,47 +9,13 @@ import { EmptyState, ProgressBar, SectionCard, StatusChip } from "../../../compo
 import AppDrawer from "../../../components/drawers/AppDrawer";
 import { useCurrencyFormatter } from "../../../utils/currency";
 import { useDateFormatter } from "../../../utils/date";
+import { getGoalHealth, getProgress } from '../goals.selectors';
+import { GoalTrackingMode } from '../goal.types';
 
 const getGoalId = (goal) => goal?._id || goal?.id;
 
 
 const getGoalStartDate = (goal) => goal?.startDate || goal?.createdAt;
-
-const getProgress = (goal) => {
-  const target = Number(goal?.targetAmount || 0);
-  const current = Number(goal?.currentAmount || 0);
-  if (!target) return 0;
-  return Math.min(100, Math.round((current / target) * 100));
-};
-
-const getGoalHealth = (goal) => {
-  const progress = getProgress(goal);
-  const deadline = goal?.deadline ? dayjs(goal.deadline) : null;
-  const today = dayjs().startOf("day");
-
-  if (progress >= 100) {
-    return { label: "Completed", tone: "success" };
-  }
-
-  if (deadline) {
-    const deadlineDay = deadline.startOf("day");
-    if (deadlineDay.isBefore(today)) {
-      return { label: "Overdue", tone: "negative" };
-    }
-    const daysLeft = deadlineDay.diff(today, "day");
-    if (daysLeft <= 7) {
-      return { label: "Due Soon", tone: "warning" };
-    }
-  }
-
-  if (progress > 0 && progress < 40) {
-    return { label: "At Risk", tone: "warning" };
-  }
-  if (progress >= 40) {
-    return { label: "On Track", tone: "info" };
-  }
-  return { label: "Not Started", tone: "neutral" };
-};
 
 export function GoalViewDrawer({
   open,
@@ -72,16 +38,21 @@ export function GoalViewDrawer({
 
     const selectedGoalId = getGoalId(goal);
     const linkedTransactions = [...transactions]
-      .filter((tx) => tx.goalId && tx.goalId === selectedGoalId)
-      .sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+      .filter((tx) => tx.goalId && String(tx.goalId) === String(selectedGoalId))
+      .sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt))
+      .map((tx) => {
+        const type = String(tx.type || '').toLowerCase();
+        const amount = Number(tx.amount || 0);
+        const progressAmount = goal.trackingMode === GoalTrackingMode.PURCHASE
+          ? type === 'expense' ? amount : type === 'income' ? -amount : 0
+          : type === 'expense' ? -amount : amount;
+        return { ...tx, type, progressAmount };
+      });
 
     return {
       items: linkedTransactions.slice(0, 5),
       totalCount: linkedTransactions.length,
-      totalAmount: linkedTransactions.reduce((sum, tx) => {
-        const amount = Number(tx.amount || 0);
-        return sum + (tx.type === "expense" ? -amount : amount);
-      }, 0),
+      totalAmount: linkedTransactions.reduce((sum, tx) => sum + tx.progressAmount, 0),
     };
   }, [goal, transactions]);
 
@@ -237,7 +208,7 @@ export function GoalViewDrawer({
           >
             <Box sx={{ display: "grid", gap: 2 }}>
               <Typography variant="body2" color="text.secondary">
-                {formatCurrency(goal.currentAmount)} saved of {formatCurrency(goal.targetAmount)}
+                {formatCurrency(goal.currentAmount)} {goal.trackingMode === GoalTrackingMode.PURCHASE ? 'purchased/paid' : 'saved'} of {formatCurrency(goal.targetAmount)}
               </Typography>
 
               <ProgressBar label="Completion" value={progress} color={isCompleted ? "success" : "info"} />
@@ -259,7 +230,7 @@ export function GoalViewDrawer({
                 </Typography>
               </Box>
               <Box>
-                <Typography variant="caption" color="text.secondary">Saved Amount</Typography>
+                <Typography variant="caption" color="text.secondary">{goal.trackingMode === GoalTrackingMode.PURCHASE ? 'Purchased/Paid Amount' : 'Saved Amount'}</Typography>
                 <Typography variant="subtitle1" sx={{ fontWeight: 500, fontSize: 18, lineHeight: 1.2 }}>
                   {formatCurrency(goal.currentAmount)}
                 </Typography>
@@ -279,7 +250,7 @@ export function GoalViewDrawer({
               <Box>
                 <Typography variant="caption" color="text.secondary">Category</Typography>
                 <Typography variant="subtitle1" sx={{ fontWeight: 500, fontSize: 18, lineHeight: 1.2 }}>
-                  {goal.category || "Uncategorized"}
+                  {goal.category || goal.categoryLabelSnapshot || "Uncategorized"}
                 </Typography>
               </Box>
               <Box>
@@ -340,13 +311,16 @@ export function GoalViewDrawer({
                       <Box component="thead">
                         <Box component="tr">
                           <Box component="th" sx={{ py: 1, pr: 2, fontSize: 13, fontWeight: 600, color: "text.secondary" }}>
+                            Transaction ID
+                          </Box>
+                          <Box component="th" sx={{ py: 1, pr: 2, fontSize: 13, fontWeight: 600, color: "text.secondary" }}>
                             Date
                           </Box>
                           <Box component="th" sx={{ py: 1, pr: 2, fontSize: 13, fontWeight: 600, color: "text.secondary" }}>
                             Category
                           </Box>
                           <Box component="th" sx={{ py: 1, fontSize: 13, fontWeight: 600, color: "text.secondary", textAlign: "right" }}>
-                            Amount
+                            Progress Change
                           </Box>
                         </Box>
                       </Box>
@@ -354,15 +328,18 @@ export function GoalViewDrawer({
                         {contributionSummary.items.map((tx) => (
                           <Box key={tx._id || tx.id} component="tr" sx={{ borderTop: "1px solid", borderColor: "divider" }}>
                             <Box component="td" sx={{ py: 1.5, pr: 2, fontSize: 14 }}>
+                              {tx._id || tx.id}
+                            </Box>
+                            <Box component="td" sx={{ py: 1.5, pr: 2, fontSize: 14 }}>
                               {formatGoalDate(tx.date || tx.createdAt)}
                             </Box>
                             <Box component="td" sx={{ py: 1.5, pr: 2 }}>
                               <Typography variant="body2">
-                                {tx.category || "Income"}
+                                {tx.category || tx.categoryLabelSnapshot || tx.type}
                               </Typography>
                             </Box>
-                            <Box component="td" sx={{ py: 1.5, fontSize: 14, fontWeight: 700, color: "success.main", textAlign: "right" }}>
-                              +{formatCurrency(tx.amount)}
+                            <Box component="td" sx={{ py: 1.5, fontSize: 14, fontWeight: 700, color: tx.progressAmount < 0 ? 'error.main' : tx.progressAmount > 0 ? 'success.main' : 'text.secondary', textAlign: "right" }}>
+                              {tx.progressAmount > 0 ? '+' : ''}{formatCurrency(tx.progressAmount)}
                             </Box>
                           </Box>
                         ))}

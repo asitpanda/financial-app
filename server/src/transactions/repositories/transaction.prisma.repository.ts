@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import type { TransactionType } from '@prisma/client';
 import type { TransactionRecord } from '../transaction.types';
@@ -7,6 +7,7 @@ import { ITransactionDataSourcePort } from './transaction.datasource.port';
 import { CreateTransactionDto } from '../dto/create-transaction.dto';
 import { UpdateTransactionDto } from '../dto/update-transaction.dto';
 import { parseRequiredDateInput } from '../../common/utils/date-input';
+import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
 import { getListOffset } from '../../common/listing/listing.utils';
 import type {
   TransactionCreateData,
@@ -137,10 +138,13 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
 
   }
 
-  private resolveGoalDelta(transaction: TransactionGoalDeltaSource) {
+  private async resolveGoalDelta(transaction: TransactionGoalDeltaSource, tx: Prisma.TransactionClient) {
     if (!transaction?.goalId) return 0;
-    const amount = Number(transaction.amount || 0);
-    return transaction.type === 'EXPENSE' ? -amount : amount;
+    const goal = await tx.goal.findFirst({
+      where: { id: Number(transaction.goalId) },
+      select: { trackingMode: true },
+    });
+    return resolveGoalTransactionDelta(transaction, goal?.trackingMode);
   }
 
   async findAll(userId: number): Promise<TransactionRecord[]> {
@@ -310,7 +314,7 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
         data: createData,
       });
 
-      const delta = this.resolveGoalDelta(createdTransaction);
+      const delta = await this.resolveGoalDelta(createdTransaction, tx);
       if (createdTransaction.goalId && delta !== 0) {
         await tx.goal.update({
           where: { id: createdTransaction.goalId },
@@ -324,7 +328,9 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
 
       return createdTransaction;
     };
-    return transaction ? create(transaction) : this.prisma.$transaction(create);
+    return transaction ? create(transaction) : this.prisma.$transaction(create, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
   }
 
   async update(id: number, data: UpdateTransactionDto, userId: number): Promise<TransactionRecord | null> {
@@ -359,8 +365,8 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
         data: updateData,
       });
 
-      const previousDelta = this.resolveGoalDelta(existingTransaction);
-      const nextDelta = this.resolveGoalDelta(updatedTransaction);
+      const previousDelta = await this.resolveGoalDelta(existingTransaction, tx);
+      const nextDelta = await this.resolveGoalDelta(updatedTransaction, tx);
 
       if (existingTransaction.goalId === updatedTransaction.goalId) {
         if (updatedTransaction.goalId && previousDelta !== nextDelta) {
@@ -398,13 +404,13 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
       }
 
       return updatedTransaction;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async delete(id: number, userId: number): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const existingTransaction = await tx.transaction.findFirst({
-        where: { id, userId },
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
       });
 
       if (!existingTransaction) return;
@@ -413,7 +419,7 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
         where: { id },
       });
 
-      const delta = this.resolveGoalDelta(existingTransaction);
+      const delta = await this.resolveGoalDelta(existingTransaction, tx);
       if (existingTransaction.goalId && delta !== 0) {
         await tx.goal.update({
           where: { id: existingTransaction.goalId },

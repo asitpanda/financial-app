@@ -1,3 +1,5 @@
+import type { GoalTrackingMode } from '@prisma/client';
+
 export type GoalRecord = {
   id: number;
   userId: number;
@@ -8,6 +10,8 @@ export type GoalRecord = {
   icon: string | null;
   targetAmount: number;
   currentAmount: number;
+  openingAmount?: number;
+  trackingMode?: GoalTrackingMode;
   startDate: Date;
   deadline: Date | null;
   createdAt: Date;

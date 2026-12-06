@@ -1,4 +1,5 @@
 import goalApi from "./goals.api";
+import { GoalTrackingMode } from './goal.types';
 import {
   validateGoalSavePayload,
 } from "./goals.schema";
@@ -24,7 +25,8 @@ const toRequestGoalDto = (payload: GoalSavePayload): CreateGoalDto => ({
   description: payload.description,
   icon: payload.icon,
   targetAmount: Number(payload.targetAmount || 0),
-  currentAmount: Number(payload.currentAmount || 0),
+  openingAmount: Number(payload.openingAmount ?? payload.currentAmount ?? 0),
+  trackingMode: payload.trackingMode ?? GoalTrackingMode.SAVINGS,
   deadline:
     payload.deadline instanceof Date
       ? payload.deadline.toISOString()

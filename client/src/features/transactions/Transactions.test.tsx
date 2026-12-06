@@ -21,6 +21,9 @@ const mutationMocks = vi.hoisted(() => ({
 vi.mock("./useTransactions", () => ({
   useTransactionPageData: vi.fn(),
   useSaveTransaction: () => ({ mutateAsync: mutationMocks.save }),
+  useTransactionReferenceData: () => ({
+    data: { categories: [], goals: [], accounts: [] }, isPending: false, isError: false,
+  }),
   useRemoveTransaction: () => ({ mutateAsync: mutationMocks.remove }),
 }));
 
@@ -271,21 +274,21 @@ describe("Transactions", () => {
     });
   });
 
-  it("prefills a transaction with the selected goal's category", () => {
+  it("does not interpret a create-context id as an existing transaction", () => {
     useDrawerStore.getState().openDrawer({
       type: "transaction",
       mode: "create",
-      entityId: "goal-1",
+      entityId: "transaction-1",
       step: "form",
     });
-    renderTransactions(createPageData({
+    renderTransactions(createPopulatedPageData({
       goals: [
         { _id: "goal-1", name: "Summer trip", category: "Travel" } as never,
         { id: "goal-2", name: "Emergency fund" } as never,
       ],
     }));
 
-    expect(screen.getByText('{"goalId":"goal-1","type":"INCOME","category":"Travel"}')).toBeInTheDocument();
+    expect(screen.getByText('null')).toBeInTheDocument();
   });
 
   it.each([
@@ -605,7 +608,7 @@ describe("Transactions", () => {
     expect(useDrawerStore.getState()).toMatchObject({ open: true, mode: "view" });
   });
 
-  it("saves a new transaction, closes the form, and reloads the page data", async () => {
+  it("saves a new transaction and closes the form without duplicating mutation-owned refresh", async () => {
     const user = userEvent.setup();
     const reload = vi.fn().mockResolvedValue(undefined);
     renderTransactions(createPopulatedPageData({ reload }));
@@ -625,7 +628,7 @@ describe("Transactions", () => {
       selectedTransaction: null,
     });
     expect(useDrawerStore.getState().open).toBe(false);
-    expect(reload).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("keeps the form open and reports a server validation error when saving fails", async () => {

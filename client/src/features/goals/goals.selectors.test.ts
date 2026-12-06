@@ -20,6 +20,7 @@ const goal = (overrides: Partial<GoalRecord> = {}): GoalRecord => ({
 describe('goal selectors', () => {
   it('calculates bounded progress and stable ids', () => {
     expect(getProgress(goal({ currentAmount: 1250 }))).toBe(100);
+    expect(getProgress(goal({ currentAmount: -150000 }))).toBe(0);
     expect(getProgress(goal({ targetAmount: 0, currentAmount: 10 }))).toBe(0);
     expect(getGoalRows([goal({ _id: 'mongo-1' })])[0]).toMatchObject({ id: 'mongo-1', progress: 40 });
   });

@@ -11,6 +11,8 @@ import {
   Divider,
   Stack,
   Typography,
+  ToggleButton,
+  ToggleButtonGroup,
   alpha,
 } from "@mui/material";
 import Button from "../../../components/common/AppButton";
@@ -35,6 +37,7 @@ import { useDrawerStore } from "../../../store/drawerStore";
 import { patchDrawer } from "../../../services/navigation";
 import { useCurrencyFormatter } from "../../../utils/currency";
 import { useDateFormatter } from "../../../utils/date";
+import { GOAL_TRACKING_MODE_OPTIONS } from '../goal.types';
 
 const DEFAULT_GOAL_ICON = "gift";
 
@@ -105,7 +108,7 @@ export default function GoalFormDrawer({
 
     const resolvedCategoryId =
       matchedCategory?.id ||
-      (initialValues?.category?.trim().toLowerCase() === normalizedCategoryName
+      ((initialValues?.category || initialValues?.categoryLabelSnapshot)?.trim().toLowerCase() === normalizedCategoryName
         ? initialValues?.categoryId || null
         : null);
 
@@ -121,7 +124,8 @@ export default function GoalFormDrawer({
       description: values.description?.trim() || undefined,
       icon: matchedCategory?.icon || values.icon || DEFAULT_GOAL_ICON,
       targetAmount: Number(values.targetAmount),
-      currentAmount: values.currentAmount ?? 0,
+      openingAmount: values.openingAmount ?? 0,
+      trackingMode: values.trackingMode,
       deadline: values.deadline
         ? dayjs(values.deadline).toISOString()
         : undefined,
@@ -276,6 +280,12 @@ export default function GoalFormDrawer({
               </Typography>
             </Box>
             <Divider />
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Typography variant="caption" sx={{ width: 100 }} color="text.secondary">Tracking Mode</Typography>
+              <Typography variant="body1">
+                {GOAL_TRACKING_MODE_OPTIONS.find((option) => option.value === reviewValues.trackingMode)?.label}
+              </Typography>
+            </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
               <Typography
                 variant="caption"
@@ -359,13 +369,13 @@ export default function GoalFormDrawer({
                 sx={{ width: "100px" }}
                 color="text.secondary"
               >
-                Initial Amount
+                Opening Progress
               </Typography>
               <Typography
                 variant="body1"
                 sx={{ fontWeight: 400, textAlign: "left" }}
               >
-                {formatCurrency(reviewValues.currentAmount)}
+                {formatCurrency(reviewValues.openingAmount)}
               </Typography>
             </Box>
           </Box>
@@ -409,6 +419,28 @@ export default function GoalFormDrawer({
               {...register("name")}
               placeholder="Enter goal name"
               errorMessage={errors.name?.message}
+            />
+
+            <Controller
+              name="trackingMode"
+              control={control}
+              render={({ field }) => (
+                <Box>
+                  <Typography variant="caption" color="text.secondary">Tracking Mode</Typography>
+                  <ToggleButtonGroup
+                    exclusive
+                    fullWidth
+                    size="small"
+                    value={field.value}
+                    onChange={(_, value) => { if (value) field.onChange(value); }}
+                    aria-label="Goal tracking mode"
+                  >
+                    {GOAL_TRACKING_MODE_OPTIONS.map((option) => (
+                      <ToggleButton key={option.value} value={option.value}>{option.label}</ToggleButton>
+                    ))}
+                  </ToggleButtonGroup>
+                </Box>
+              )}
             />
 
             <Box
@@ -479,19 +511,26 @@ export default function GoalFormDrawer({
 
             <Box sx={{ maxWidth: { xs: "100%", sm: 280 } }}>
               <Controller
-                name="currentAmount"
+                name="openingAmount"
                 control={control}
                 render={({ field }) => (
                   <LabelCurrencyField
-                    labelText="Initial Amount (Optional)"
+                    labelText="Opening Progress (Optional)"
                     value={field.value ?? ""}
                     onValueChange={field.onChange}
-                    placeholder="Enter initial amount"
-                    errorMessage={errors.currentAmount?.message}
+                    placeholder="Enter opening progress"
+                    errorMessage={errors.openingAmount?.message}
                   />
                 )}
               />
             </Box>
+            {initialValues ? (
+              <LabeledTextField
+                labelText="Calculated Progress"
+                value={formatCurrency(initialValues.currentAmount)}
+                slotProps={{ input: { readOnly: true } }}
+              />
+            ) : null}
           </Stack>
         </Box>
       )}

@@ -81,6 +81,8 @@ export const useCreateTransaction = () => {
     mutationFn: (data: CreateTransactionDto) => transactionApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -94,6 +96,8 @@ export const useUpdateTransaction = () => {
       transactionApi.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -110,9 +114,13 @@ export const useSaveTransaction = () => {
       payload: TransactionSavePayload;
       selectedTransaction?: TransactionRecord | null;
     }) => saveTransaction({ payload, selectedTransaction }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: ["goals"] }),
+        queryClient.invalidateQueries({ queryKey: ["goal"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
     },
   });
 };
@@ -124,6 +132,8 @@ export const useRemoveTransaction = () => {
     mutationFn: (id: string) => transactionApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -147,17 +157,10 @@ export const useTransactionsByDateRange = (
   });
 };
 
-export const useTransactionPageData = (
-  hasPrefetched: boolean,
-  prefetchedTransactions: TransactionRecord[] = [],
-  listQuery: TransactionListQuery = { page: 1, limit: 25 },
-) => {
-  const pushNotification = useNotificationStore(
-    (state) => state.pushNotification,
-  );
-
-  const referenceQuery = useQuery<TransactionReferenceData>({
+export const useTransactionReferenceData = (enabled = true) =>
+  useQuery<TransactionReferenceData>({
     queryKey: ["transactions", "reference-data"],
+    enabled,
     queryFn: async () => {
       const [cs, gs, ac] = await Promise.all([
         getCategories(),
@@ -172,6 +175,16 @@ export const useTransactionPageData = (
       };
     },
   });
+
+export const useTransactionPageData = (
+  hasPrefetched: boolean,
+  prefetchedTransactions: TransactionRecord[] = [],
+  listQuery: TransactionListQuery = { page: 1, limit: 25 },
+) => {
+  const pushNotification = useNotificationStore(
+    (state) => state.pushNotification,
+  );
+  const referenceQuery = useTransactionReferenceData();
 
   const listQueryResult = useQuery<TransactionListResponse>({
     queryKey: ["transactions", "list", listQuery],

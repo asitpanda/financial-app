@@ -24,6 +24,7 @@ import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import dayjs from "dayjs";
 import GoalFormDrawer from "./components/GoalFormDrawer";
+import TransactionCreateDrawer from '../transactions/components/TransactionCreateDrawer';
 import {
   DataTable,
   EmptyState,
@@ -72,6 +73,7 @@ export default function Goals() {
   const theme = useTheme();
   const goalTableRef = useRef(null);
   const [uiError, setUiError] = useState("");
+  const [transactionGoal, setTransactionGoal] = useState(null);
   const pushNotification = useNotificationStore(
     (state) => state.pushNotification,
   );
@@ -326,7 +328,7 @@ export default function Goals() {
       },
       {
         field: "currentAmount",
-        headerName: "Saved",
+        headerName: "Achieved",
         type: "number",
         flex: 1,
         minWidth: 140,
@@ -487,7 +489,7 @@ export default function Goals() {
               onClick={() => handleGoalTableDrilldown("all")}
             />
             <KpiCard
-              title="Saved So Far"
+              title="Achieved So Far"
               value={formatCurrency(goalInsights.totalSaved)}
               delta={`${goalInsights.progressPercent}% of total target`}
               deltaTone="positive"
@@ -875,11 +877,11 @@ export default function Goals() {
             });
           }}
           onAddTransaction={(goal) => {
-            navigateTo("transactions");
+            setTransactionGoal(goal);
             openDrawer({
               type: "transaction",
               mode: "create",
-              entityId: getGoalId(goal),
+              entityId: undefined,
               step: "form",
             });
           }}
@@ -887,6 +889,21 @@ export default function Goals() {
             navigateTo("transactions");
           }}
         />
+
+        {transactionGoal ? (
+          <TransactionCreateDrawer
+            open={drawerOpen && drawerType === 'transaction' && drawerMode === 'create'}
+            goal={transactionGoal}
+            onClose={() => {
+              openViewDrawer(transactionGoal);
+              setTransactionGoal(null);
+            }}
+            onSaved={() => {
+              openViewDrawer(transactionGoal);
+              setTransactionGoal(null);
+            }}
+          />
+        ) : null}
 
         <ConfirmDialog
           open={Boolean(isGoalDeleteDialogOpen)}

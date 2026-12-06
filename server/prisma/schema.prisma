@@ -83,6 +83,11 @@ enum TransactionType {
   INVESTMENT
 }
 
+enum GoalTrackingMode {
+  SAVINGS
+  PURCHASE
+}
+
 enum CurrencyDisplay {
   symbol
   code
@@ -205,6 +210,8 @@ model Goal {
   icon                  String?
   targetAmount          Float
   currentAmount         Float   @default(0)
+  openingAmount         Float   @default(0)
+  trackingMode          GoalTrackingMode @default(SAVINGS)
   startDate             DateTime @default(now())
   deadline              DateTime?
   categoryLabelSnapshot String

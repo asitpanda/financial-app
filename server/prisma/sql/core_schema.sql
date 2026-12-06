@@ -145,6 +145,8 @@ CREATE TYPE public."TransactionType" AS ENUM (
     'INVESTMENT'
 );
 
+CREATE TYPE public."GoalTrackingMode" AS ENUM ('SAVINGS', 'PURCHASE');
+
 
 --
 -- TOC entry 241 (class 1255 OID 2899290)
@@ -423,6 +425,8 @@ CREATE TABLE public.goals (
     icon text,
     "targetAmount" double precision NOT NULL,
     "currentAmount" double precision DEFAULT 0 NOT NULL,
+    "openingAmount" double precision DEFAULT 0 NOT NULL,
+    "trackingMode" public."GoalTrackingMode" DEFAULT 'SAVINGS' NOT NULL,
     "startDate" timestamp with time zone DEFAULT now() NOT NULL,
     deadline timestamp with time zone,
     "categoryLabelSnapshot" text NOT NULL,

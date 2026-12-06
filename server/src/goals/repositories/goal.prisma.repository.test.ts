@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../../database/prisma.service';
 import { GoalPrismaRepository } from './goal.prisma.repository';
+import { GoalTrackingMode, Prisma } from '@prisma/client';
 
 function createRepository() {
   const prisma = {
@@ -13,9 +14,10 @@ function createRepository() {
     },
   };
 
+  const transaction = vi.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma));
   return {
-    repository: new GoalPrismaRepository(prisma as unknown as PrismaService),
-    prisma,
+    repository: new GoalPrismaRepository({ ...prisma, $transaction: transaction } as unknown as PrismaService),
+    prisma: { ...prisma, $transaction: transaction },
   };
 }
 
@@ -29,6 +31,9 @@ const goalRow = (overrides = {}) => ({
   icon: null,
   targetAmount: 5000,
   currentAmount: 0,
+  openingAmount: 0,
+  trackingMode: GoalTrackingMode.SAVINGS,
+  transactions: [],
   startDate: new Date('2026-01-01T00:00:00.000Z'),
   deadline: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -99,6 +104,38 @@ describe('GoalPrismaRepository', () => {
   });
 
   describe('update', () => {
+    it('recalculates a purchase goal without changing its expense or opening progress', async () => {
+      prisma.goal.findFirst.mockResolvedValue(goalRow({
+        currentAmount: -150000, transactions: [{ type: 'EXPENSE', amount: 150000 }],
+      }));
+      prisma.goal.update.mockResolvedValue(goalRow({ currentAmount: 150000, trackingMode: GoalTrackingMode.PURCHASE }));
+      await repository.update(7, { trackingMode: GoalTrackingMode.PURCHASE }, 42);
+      expect(prisma.goal.update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: expect.objectContaining({ openingAmount: 0, currentAmount: 150000, trackingMode: GoalTrackingMode.PURCHASE }),
+      });
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    });
+
+    it('rejects direct changes to derived progress', async () => {
+      prisma.goal.findFirst.mockResolvedValue(goalRow());
+      await expect(repository.update(7, { currentAmount: 100 }, 42)).rejects.toThrow('Edit openingAmount instead');
+      expect(prisma.goal.update).not.toHaveBeenCalled();
+    });
+
+    it('adds opening progress to existing linked purchase payments', async () => {
+      prisma.goal.findFirst.mockResolvedValue(goalRow({
+        trackingMode: GoalTrackingMode.PURCHASE, currentAmount: 150000,
+        transactions: [{ type: 'EXPENSE', amount: 150000 }],
+      }));
+      await repository.update(7, { openingAmount: 10000 }, 42);
+      expect(prisma.goal.update).toHaveBeenCalledWith({
+        where: { id: 7 }, data: expect.objectContaining({ openingAmount: 10000, currentAmount: 160000 }),
+      });
+    });
+
     it('updates a goal only after confirming ownership and parses its deadline', async () => {
       const deadline = '2027-06-30T00:00:00.000Z';
       prisma.goal.findFirst.mockResolvedValue(goalRow());
@@ -107,7 +144,7 @@ describe('GoalPrismaRepository', () => {
       await expect(repository.update(7, { deadline } as never, 42)).resolves.toMatchObject({
         deadline: new Date(deadline),
       });
-      expect(prisma.goal.findFirst).toHaveBeenCalledWith({ where: { id: 7, userId: 42 } });
+      expect(prisma.goal.findFirst).toHaveBeenCalledWith({ where: { id: 7, userId: 42 }, include: { transactions: true } });
       expect(prisma.goal.update).toHaveBeenCalledWith({
         where: { id: 7 },
         data: expect.objectContaining({ deadline: new Date(deadline) }),

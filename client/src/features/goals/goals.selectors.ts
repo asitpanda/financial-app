@@ -4,7 +4,7 @@ import type { GoalProgressFilter, GoalRecord } from "./goal.types";
 
 export interface GoalHealth {
   label: "Completed" | "Overdue" | "Due Soon" | "At Risk" | "On Track" | "Not Started";
-  tone: "success" | "negative" | "warning" | "info" | "neutral";
+  tone: "success" | "error" | "warning" | "info" | "default";
 }
 
 export interface GoalInsights {
@@ -37,7 +37,7 @@ export const getProgress = (goal: GoalRecord): number => {
   const target = Number(goal.targetAmount || 0);
   const current = Number(goal.currentAmount || 0);
   if (!target) return 0;
-  return Math.min(100, Math.round((current / target) * 100));
+  return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
 };
 
 export const getGoalHealth = (goal: GoalRecord): GoalHealth => {
@@ -52,7 +52,7 @@ export const getGoalHealth = (goal: GoalRecord): GoalHealth => {
   if (deadline) {
     const deadlineDay = deadline.startOf("day");
     if (deadlineDay.isBefore(today)) {
-      return { label: "Overdue", tone: "negative" };
+      return { label: "Overdue", tone: "error" };
     }
     const daysLeft = deadlineDay.diff(today, "day");
     if (daysLeft <= 7) {
@@ -67,7 +67,7 @@ export const getGoalHealth = (goal: GoalRecord): GoalHealth => {
       const expectedProgress = elapsedFraction * 100;
 
       if (progress === 0 && elapsedFraction <= 0.1) {
-        return { label: "Not Started", tone: "neutral" };
+        return { label: "Not Started", tone: "default" };
       }
       if (progress >= expectedProgress) {
         return { label: "On Track", tone: "info" };
@@ -77,7 +77,7 @@ export const getGoalHealth = (goal: GoalRecord): GoalHealth => {
   }
 
   // Fallback when no deadline is set — flat threshold only
-  if (progress === 0) return { label: "Not Started", tone: "neutral" };
+  if (progress === 0) return { label: "Not Started", tone: "default" };
   if (progress >= 40) return { label: "On Track", tone: "info" };
   return { label: "At Risk", tone: "warning" };
 };

@@ -47,6 +47,27 @@ Current core models:
 
 ## Referential Integrity
 
+### Goal Progress
+
+`Goal.trackingMode` uses the database `GoalTrackingMode` enum (`SAVINGS`, `PURCHASE`).
+`openingAmount` represents progress before linked transactions; `currentAmount` is
+the maintained total, not an editable balance. Goal edits recalculate it from the
+opening amount and linked transaction history.
+
+- Savings preserves existing behavior: expenses subtract; other transaction types add.
+- Purchase counts expenses as purchases/payments and income as refunds; transfers
+	and investment transactions do not advance purchase progress.
+- Linking an income transaction to a purchase goal means it is a purchase refund,
+	not general earnings. Account movement and transaction type remain unchanged.
+- Transaction creation, correction, reassignment, and deletion apply the same
+	mode-aware effects in both database and mock repositories.
+
+For existing databases, apply `server/prisma/sql/add_goal_tracking.sql`, then run
+`npx prisma generate` from `server`. The upgrade preserves stored totals and
+infers opening amounts under the previous Savings rules. Existing goals default
+to Savings; select Purchase through Edit Goal when appropriate. Changing mode
+recalculates the total without rewriting transactions.
+
 Common on-delete behavior:
 
 - owner links often use `Cascade`.

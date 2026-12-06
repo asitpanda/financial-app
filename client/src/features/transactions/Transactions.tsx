@@ -12,6 +12,7 @@ import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs, { type Dayjs } from "dayjs";
 import TransactionsAddEditDrawer from "./components/TransactionsAddEditDrawer";
+import TransactionCreateDrawer from './components/TransactionCreateDrawer';
 import { useHeaderAction } from "../../hooks/useHeaderAction";
 import { useViewportTableHeight } from "../../hooks/useViewportTableHeight";
 import {
@@ -332,11 +333,11 @@ export default function Transactions({
   });
 
   const selectedTransaction = useMemo(() => {
-    if (drawerType !== "transaction" || !drawerEntityId) return null;
+    if (drawerType !== "transaction" || drawerMode === 'create' || !drawerEntityId) return null;
     return (
       transactions.find((tx) => getTransactionId(tx) === drawerEntityId) || null
     );
-  }, [transactions, drawerType, drawerEntityId]);
+  }, [transactions, drawerType, drawerMode, drawerEntityId]);
   const selectedTransactionGoalName = selectedTransaction?.goalId
     ? goalNameById[selectedTransaction.goalId] || "Linked goal removed"
     : "No linked goal";
@@ -352,28 +353,6 @@ export default function Transactions({
     (drawerMode === "view" ||
       (drawerMode === "edit" && selectedTransaction?.investment?.id != null));
   const isStatementView = accountFilter !== "all";
-
-  const createTransactionInitialValues = useMemo(() => {
-    if (
-      !(
-        drawerOpen &&
-        drawerType === "transaction" &&
-        drawerMode === "create" &&
-        drawerEntityId
-      )
-    ) {
-      return null;
-    }
-
-    const relatedGoal = goals.find(
-      (goal) => (goal._id || goal.id) === drawerEntityId,
-    );
-    return {
-      goalId: drawerEntityId,
-      type: "INCOME" as const,
-      category: relatedGoal?.category || "",
-    };
-  }, [drawerOpen, drawerType, drawerMode, drawerEntityId, goals]);
 
   const handleSubmitTransaction = useCallback(
     async (payload: TransactionSavePayload) => {
@@ -1022,11 +1001,19 @@ export default function Transactions({
           </Box>
         ) : null}
 
+        {isTransactionFormDrawerOpen && drawerMode === 'create' ? (
+          <TransactionCreateDrawer
+            open
+            onClose={closeDrawer}
+            onSaved={closeDrawer}
+          />
+        ) : null}
+
         <TransactionsAddEditDrawer
-          open={Boolean(isTransactionFormDrawerOpen)}
+          open={Boolean(isTransactionFormDrawerOpen && drawerMode === 'edit')}
           onClose={closeDrawer}
           onSubmit={handleSubmitTransaction}
-          initialValues={selectedTransaction || createTransactionInitialValues}
+          initialValues={selectedTransaction}
           title={selectedTransaction ? "Edit Transaction" : "Add Transaction"}
           submitLabel={selectedTransaction ? "Update" : "Add"}
           categories={categories}

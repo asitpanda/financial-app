@@ -11,6 +11,23 @@ vi.mock('../../categories/useCategories', () => ({
 }));
 
 describe('GoalFormDrawer', () => {
+  it('edits purchase mode without submitting the calculated total', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    useDrawerStore.setState({ open: true, type: 'goal', mode: 'edit', step: 'form' });
+    renderWithProviders(<GoalFormDrawer open onClose={vi.fn()} onSubmit={onSubmit} initialValues={{
+      name: 'Buy gold', category: 'Savings', categoryId: 4, targetAmount: 250000,
+      currentAmount: -150000, openingAmount: 0, trackingMode: 'SAVINGS',
+    }} />);
+    await user.click(screen.getByRole('button', { name: 'Purchase' }));
+    await user.click(screen.getByRole('button', { name: 'Next: Review' }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      trackingMode: 'PURCHASE', openingAmount: 0, targetAmount: 250000,
+    })));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('currentAmount');
+  });
+
   beforeEach(() => {
     useDrawerStore.setState({ open: true, type: 'goal', mode: 'create', step: 'form' });
   });
@@ -50,7 +67,7 @@ describe('GoalFormDrawer', () => {
 
     expect(await screen.findByText('Review Goal Details')).toBeInTheDocument();
     expect(screen.getByText('Emergency fund')).toBeInTheDocument();
-    expect(screen.getByText('Savings')).toBeInTheDocument();
+    expect(screen.getAllByText('Savings')).toHaveLength(2);
     expect(screen.getByText('₹25,000')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
 
@@ -80,7 +97,8 @@ describe('GoalFormDrawer', () => {
       description: 'Build a buffer',
       icon: 'gift',
       targetAmount: 25000,
-      currentAmount: 0,
+      openingAmount: 0,
+      trackingMode: 'SAVINGS',
       deadline: undefined,
     });
   });

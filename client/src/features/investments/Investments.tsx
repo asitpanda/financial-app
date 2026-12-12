@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Box, Typography } from "@mui/material";
 import AppDrawer from "../../components/drawers/AppDrawer";
 import type { GridSortModel } from "@mui/x-data-grid";
-import InvestmentAssetTaxonomyFormDrawer from "./components/InvestmentAssetTaxonomyFormDrawer";
 import InvestmentSaveDrawer from "./components/InvestmentSaveDrawer";
 import AppButton from "../../components/common/AppButton";
 import { EmptyState } from "../../components/common";
@@ -28,10 +27,6 @@ import {
   useInvestmentSummaryPageData,
   useRemoveInvestment,
 } from "./hooks/useInvestments";
-import {
-  useRemoveInvestmentAssetTaxonomy,
-  useSaveInvestmentAssetTaxonomy,
-} from "./hooks/useInvestmentAssetTaxonomy";
 import {
   getInvestmentSelectedById,
   getNormalizedInvestments,
@@ -67,12 +62,10 @@ export default function Investments() {
   const [sortModel, setSortModel] = useState<GridSortModel>([]);
   const [uiError, setUiError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [assetTaxonomyDrawerOpen, setAssetTaxonomyDrawerOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState("create");
   const [selectedInvestmentId, setSelectedInvestmentId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedYearForDrill, setSelectedYearForDrill] = useState(null);
-  const [taxonomyFormError, setTaxonomyFormError] = useState("");
   const [recordActivityModalOpen, setRecordActivityModalOpen] = useState(false);
   const [recordActivityMode, setRecordActivityMode] = useState("contribution");
   const [selectedInvestmentActivity, setSelectedInvestmentActivity] = useState(null);
@@ -80,8 +73,6 @@ export default function Investments() {
     (state) => state.pushNotification,
   );
   const removeInvestmentMutation = useRemoveInvestment();
-  const saveTaxonomyMutation = useSaveInvestmentAssetTaxonomy();
-  const removeTaxonomyMutation = useRemoveInvestmentAssetTaxonomy();
   useEffect(() => {
     const url = new URL(window.location.href);
     const investmentId = Number(url.searchParams.get("investmentId"));
@@ -222,11 +213,6 @@ export default function Investments() {
     setDrawerOpen(true);
   };
 
-  const openAssetTaxonomyDrawer = () => {
-    setTaxonomyFormError("");
-    setAssetTaxonomyDrawerOpen(true);
-  };
-
   useHeaderAction("investments", {
     label: "Investment",
     onClick: openCreateDrawer,
@@ -297,12 +283,11 @@ export default function Investments() {
     ? dashboardWidgets?.capitalDeployment.monthlyByYear?.[selectedYearForDrill] ?? []
     : deploymentPoints;
   const timeSeriesData = selectedDeploymentPoints.map((point) => ({
-        label: point.period.label,
-        invested: point.state.cumulativeInvested,
-        return: point.state.returnAmount ?? 0,
-        investedBreakdown: point.breakdown?.invested ?? {},
-        returnBreakdown: point.breakdown?.returns ?? {},
-      }));
+    label: point.period.label,
+    invested:
+      Number(point.activity.newContribution ?? 0) +
+      Number(point.activity.newPremium ?? 0),
+  }));
   const portfolioGrowthData = portfolioPoints.map((point) => ({
     label: point.period.label,
     investedToDate: point.state.cumulativeInvested,
@@ -323,6 +308,8 @@ export default function Investments() {
     returnPercentage: Number(dashboardKpiWidgets?.currentPortfolioValue.returnPercentage ?? 0),
     upcomingMaturity: Number(dashboardKpiWidgets?.upcomingMaturity.investments ?? 0),
     upcomingMaturityFromInsuranceSavings: Number(dashboardKpiWidgets?.upcomingMaturity.insuranceSavings ?? 0),
+    upcomingMaturityRecordedCount: dashboardKpiWidgets?.upcomingMaturity.recordedCount,
+    upcomingMaturityUnrecordedCount: dashboardKpiWidgets?.upcomingMaturity.unrecordedCount,
     insuranceCover: Number(dashboardKpiWidgets?.insuranceCover.value ?? 0),
     insuranceCoverProtection: Number(dashboardKpiWidgets?.insuranceCover.protection ?? 0),
     insuranceCoverSavings: Number(dashboardKpiWidgets?.insuranceCover.savingsLinked ?? 0),
@@ -330,31 +317,14 @@ export default function Investments() {
     protectionExpenseTotal: Number(dashboardKpiWidgets?.insurancePremiumsPaid.protection ?? 0),
   };
 
-  const valueSourceSummary = dashboardWidgets?.sourceOfValue ?? {
-    snapshotBackedValue: 0,
-    estimatedValue: 0,
-    investedOnlyValue: 0,
-    snapshotBackedCount: 0,
-    estimatedCount: 0,
-    investedOnlyCount: 0,
-    staleValuationCount: 0,
-    staleValuationValue: 0,
-    snapshotBackedIds: [],
-    estimatedIds: [],
-    investedOnlyIds: [],
-    staleValuationIds: [],
-  };
-
-  const topCurrentValueItems = (dashboardWidgets?.topHoldings ?? []).map((item) =>
-    normalizeInvestmentForUi(item, taxonomyNodes),
-  );
-
-  const recentInvestments = (dashboardWidgets?.recentlyAdded ?? []).map((item) =>
-    normalizeInvestmentForUi(item, taxonomyNodes),
-  );
-
   const upcomingContributions = getInvestmentContributionViewItems(
-    (dashboardWidgets?.upcomingContributions ?? []).map((item) =>
+    (dashboardWidgets?.contributionSchedule.pendingPayments
+      ? dashboardInvestments.filter((investment) =>
+          dashboardWidgets.contributionSchedule.pendingPayments?.some(
+            (payment) => String(payment.investmentId) === String(investment.id),
+          ),
+        )
+      : dashboardWidgets?.upcomingContributions ?? []).map((item) =>
       normalizeInvestmentForUi(item, taxonomyNodes),
     ),
     formatDate,
@@ -405,11 +375,6 @@ export default function Investments() {
     setDrawerOpen(false);
     setSelectedInvestmentId(null);
     setDrawerMode("create");
-  };
-
-  const closeAssetTaxonomyDrawer = () => {
-    setTaxonomyFormError("");
-    setAssetTaxonomyDrawerOpen(false);
   };
 
   const handleResetFilters = () => {
@@ -478,55 +443,6 @@ export default function Investments() {
     void removeInvestment();
   };
 
-  const handleSaveAssetTaxonomy = (formValues) => {
-    const persistAssetTaxonomy = async () => {
-      setTaxonomyFormError("");
-      try {
-        const savedNode = await saveTaxonomyMutation.mutateAsync(formValues);
-        pushNotification({
-          type: "success",
-          message: formValues.id
-            ? "Asset taxonomy updated"
-            : "Asset taxonomy saved",
-        });
-        setTaxonomyFormError("");
-        return savedNode;
-      } catch (error) {
-        setTaxonomyFormError(
-          getRuntimeErrorMessage(
-            error,
-            formValues.id
-              ? "Failed to update asset taxonomy"
-              : "Failed to save asset taxonomy",
-          ),
-        );
-        return null;
-      }
-    };
-
-    return persistAssetTaxonomy();
-  };
-
-  const handleDeleteAssetTaxonomy = (targetNode) => {
-    const removeAssetTaxonomy = async () => {
-      try {
-        await removeTaxonomyMutation.mutateAsync(targetNode.id);
-        pushNotification({
-          type: "success",
-          message: "Asset taxonomy removed",
-        });
-      } catch (error) {
-        void error;
-        pushNotification({
-          type: "error",
-          message: "Failed to remove asset taxonomy",
-        });
-      }
-    };
-
-    void removeAssetTaxonomy();
-  };
-
   const columns = useMemo(
     () =>
       getInvestmentsTableColumns({
@@ -554,9 +470,9 @@ export default function Investments() {
       onDrillYear={setSelectedYearForDrill}
       onResetDrill={() => setSelectedYearForDrill(null)}
       dashboardKpis={dashboardKpis}
+      lifetimePerformance={dashboardAnalyticsQuery.data?.lifetimePerformance}
+      contributionSchedule={dashboardWidgets?.contributionSchedule}
       categoryBreakdown={categoryBreakdown}
-      categoryLabelMap={assetTypeLabelMap}
-      valueSourceSummary={valueSourceSummary}
       categoryPerformanceRows={categoryPerformanceRows}
       categorySubBreakdown={categorySubBreakdown}
       categoryPerformanceSubRows={categoryPerformanceSubRows}
@@ -565,9 +481,7 @@ export default function Investments() {
       currentValueSubBreakdown={currentValueSubBreakdown}
       holdingCurrentValueRows={holdingCurrentValueRows}
       holdingContributionRows={holdingContributionRows}
-      topCurrentValueItems={topCurrentValueItems}
       upcomingContributions={upcomingContributions}
-      recentInvestments={recentInvestments}
       taxonomyNodes={taxonomyNodes}
       columns={columns}
       search={search}
@@ -593,47 +507,7 @@ export default function Investments() {
   );
 
   return (
-    <Box sx={{ pb: 3 }}>
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: { xs: "stretch", md: "center" },
-          justifyContent: "space-between",
-          gap: 2,
-          flexWrap: "wrap",
-          mb: 2,
-        }}
-      >
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 800 }}>
-            Investments
-          </Typography>
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ mt: 0.5, maxWidth: 760 }}
-          >
-            Organize mutual funds, deposits, retirement accounts, insurance
-            policies, metals, and other long-term assets in one operational
-            workspace.
-          </Typography>
-        </Box>
-
-        {!loading ? (
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              flexWrap: "wrap",
-            }}
-          >
-            <AppButton variant="outlined" onClick={openAssetTaxonomyDrawer}>
-              Manage Taxonomy
-            </AppButton>
-          </Box>
-        ) : null}
-      </Box>
+    <Box>
 
       {error ? (
         <Typography color="error" sx={{ mb: 1 }}>
@@ -664,7 +538,7 @@ export default function Investments() {
         >
           <EmptyState
             title="No investments added yet"
-            description="Add your first investment to unlock portfolio insights, allocation mix, and scheduled contribution tracking."
+            description="Add your first investment to unlock portfolio insights, asset-type performance, and scheduled contribution tracking."
             actionLabel="Add Investment"
             onAction={openCreateDrawer}
           />
@@ -713,16 +587,6 @@ export default function Investments() {
           selectedInvestmentSnapshotsQuery.refetch();
           selectedInvestmentPerformanceQuery.refetch();
         }}
-      />
-
-      <InvestmentAssetTaxonomyFormDrawer
-        open={assetTaxonomyDrawerOpen}
-        onClose={closeAssetTaxonomyDrawer}
-        onSubmit={handleSaveAssetTaxonomy}
-        onDelete={handleDeleteAssetTaxonomy}
-        assetTypeConfigs={assetTypeConfigs}
-        taxonomyNodes={taxonomyNodes}
-        submitError={taxonomyFormError}
       />
 
       <ConfirmDialog

@@ -13,6 +13,9 @@ import {
 import { useInvestmentReferenceData, useSaveInvestment } from "../hooks/useInvestments";
 import type { CreateInvestmentDto, InvestmentDrawerData } from "../types/investment.types";
 import InvestmentFormDrawer from "./InvestmentFormDrawer";
+import InvestmentAssetTaxonomyFormDrawer from "./InvestmentAssetTaxonomyFormDrawer";
+import { useRemoveInvestmentAssetTaxonomy, useSaveInvestmentAssetTaxonomy } from "../hooks/useInvestmentAssetTaxonomy";
+import type { InvestmentAssetTaxonomyNode } from "../types/investmentAssetTaxonomy.types";
 import RecurringOccurrencesReviewDialog from "./RecurringOccurrencesReviewDialog";
 import { usePreferencesStore } from "../../../store/preferencesStore";
 
@@ -31,10 +34,37 @@ export default function InvestmentSaveDrawer({
   const dateFormat = usePreferencesStore((state) => state.preferences?.dateFormat ?? "DD_MM_YYYY");
   const referenceData = useInvestmentReferenceData();
   const saveInvestment = useSaveInvestment();
+  const saveTaxonomyMutation = useSaveInvestmentAssetTaxonomy();
+  const removeTaxonomyMutation = useRemoveInvestmentAssetTaxonomy();
+  const [taxonomyOpen, setTaxonomyOpen] = useState(false);
+  const [taxonomyError, setTaxonomyError] = useState("");
   const pushNotification = useNotificationStore((state) => state.pushNotification);
   const [pendingReview, setPendingReview] = useState<ReturnType<typeof buildRecurringReviewState> | null>(null);
   const selectedInvestmentId = initialValues?.id ?? null;
   const editing = selectedInvestmentId != null;
+
+  const saveTaxonomy = async (formValues: Parameters<typeof saveTaxonomyMutation.mutateAsync>[0]) => {
+    setTaxonomyError("");
+    try {
+      const savedNode = await saveTaxonomyMutation.mutateAsync(formValues);
+      pushNotification({ type: "success", message: formValues.id ? "Asset taxonomy updated" : "Asset taxonomy saved" });
+      return savedNode;
+    } catch (error) {
+      setTaxonomyError(getRuntimeErrorMessage(error, formValues.id ? "Failed to update asset taxonomy" : "Failed to save asset taxonomy"));
+      return null;
+    }
+  };
+
+  const deleteTaxonomy = async (node: InvestmentAssetTaxonomyNode) => {
+    setTaxonomyError("");
+    try {
+      await removeTaxonomyMutation.mutateAsync(node.id);
+      pushNotification({ type: "success", message: "Asset taxonomy removed" });
+    } catch (error) {
+      setTaxonomyError(getRuntimeErrorMessage(error, "Failed to remove asset taxonomy"));
+      pushNotification({ type: "error", message: "Failed to remove asset taxonomy" });
+    }
+  };
 
   const close = () => {
     if (saveInvestment.isPending) return;
@@ -128,8 +158,23 @@ export default function InvestmentSaveDrawer({
         accounts={referenceData.accounts}
         assetTypeConfigs={referenceData.assetTypeConfigs}
         taxonomyNodes={referenceData.taxonomyNodes}
+        onManageTaxonomy={() => { setTaxonomyError(""); setTaxonomyOpen(true); }}
+        taxonomyManagementOpen={taxonomyOpen}
         title={editing ? "Edit Investment" : "Add Investment"}
         submitLabel={editing ? "Update" : "Add"}
+      />
+      <InvestmentAssetTaxonomyFormDrawer
+        open={taxonomyOpen}
+        onClose={() => {
+          if (saveTaxonomyMutation.isPending || removeTaxonomyMutation.isPending) return;
+          setTaxonomyOpen(false);
+          setTaxonomyError("");
+        }}
+        onSubmit={saveTaxonomy}
+        onDelete={deleteTaxonomy}
+        assetTypeConfigs={referenceData.assetTypeConfigs}
+        taxonomyNodes={referenceData.taxonomyNodes}
+        submitError={taxonomyError}
       />
       <RecurringOccurrencesReviewDialog
         open={Boolean(pendingReview)}

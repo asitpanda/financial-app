@@ -552,7 +552,7 @@ export default function InvestmentAssetTaxonomyFormDrawer({
           gap: 2,
         }}
       >
-        <SectionCard
+        <SectionCard height="auto"
           title="Asset Hierarchy"
           subtitle="Use expand and collapse to navigate the taxonomy, then work from the selected node on the right."
           action={
@@ -645,7 +645,7 @@ export default function InvestmentAssetTaxonomyFormDrawer({
           )}
         </SectionCard>
 
-        <SectionCard
+        <SectionCard height="auto"
           title={editorTitle}
           subtitle={editorSubtitle}
           action={

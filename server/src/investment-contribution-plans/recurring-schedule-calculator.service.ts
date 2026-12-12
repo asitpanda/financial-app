@@ -6,14 +6,38 @@ export type RecurringCadenceUnit = 'day' | 'week' | 'month' | 'quarter' | 'year'
 export class RecurringScheduleCalculator {
   private readonly DAY_MS = 24 * 60 * 60 * 1000;
 
+  firstUnsettledDueDate(params: {
+    anchorDate: string | Date;
+    cadenceUnit: string;
+    cadenceInterval: number;
+    referenceDate: string | Date;
+    endDate?: string | Date | null;
+  }, settledDueDates: Date[]): Date | null {
+    const unit = params.cadenceUnit;
+    if (unit !== 'day' && unit !== 'week' && unit !== 'month' && unit !== 'quarter' && unit !== 'year') {
+      throw new BadRequestException(`Unsupported cadenceUnit: ${unit}`);
+    }
+    const settled = new Set(settledDueDates.map((date) => this.toUtcDateOnly(date).getTime()));
+    let next = this.firstDueDateOnOrAfter({ ...params, cadenceUnit: unit });
+    while (next && settled.has(next.getTime())) {
+      next = this.firstDueDateOnOrAfter({
+        ...params,
+        cadenceUnit: unit,
+        referenceDate: new Date(next.getTime() + this.DAY_MS),
+      });
+    }
+    return next;
+  }
+
   calculateDueDates(params: {
     anchorDate: string | Date;
     cadenceUnit: RecurringCadenceUnit;
     cadenceInterval: number;
     cutoffDate: string | Date;
+    startDate?: string | Date;
     endDate?: string | Date | null;
   }): Date[] {
-    const { anchorDate, cadenceUnit, cadenceInterval, cutoffDate, endDate } = params;
+    const { anchorDate, cadenceUnit, cadenceInterval, cutoffDate, startDate, endDate } = params;
 
     if (!Number.isInteger(cadenceInterval) || cadenceInterval < 1) {
       throw new BadRequestException('cadenceInterval must be an integer greater than 0');
@@ -21,14 +45,21 @@ export class RecurringScheduleCalculator {
 
     const anchor = this.toUtcDateOnly(anchorDate);
     const cutoff = this.toUtcDateOnly(cutoffDate);
+    const lowerBound = startDate ? this.toUtcDateOnly(startDate) : anchor;
     const upperBound = endDate ? this.minDate(cutoff, this.toUtcDateOnly(endDate)) : cutoff;
 
-    if (upperBound < anchor) return [];
+    if (upperBound < anchor || upperBound < lowerBound) return [];
 
     const dates: Date[] = [];
-    let cursor = new Date(anchor.getTime());
+    let cursor = this.firstDueDateOnOrAfter({
+      anchorDate: anchor,
+      cadenceUnit,
+      cadenceInterval,
+      referenceDate: lowerBound,
+      endDate: upperBound,
+    });
 
-    while (cursor <= upperBound) {
+    while (cursor && cursor <= upperBound) {
       dates.push(new Date(cursor.getTime()));
       cursor = this.advance(cursor, cadenceUnit, cadenceInterval, anchor.getUTCDate());
     }

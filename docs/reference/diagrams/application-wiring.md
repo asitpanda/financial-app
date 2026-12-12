@@ -24,11 +24,13 @@ flowchart LR
         BINDING[Provider binding]
         PRISMA[Prisma adapter]
         MOCK[Mock adapter]
+        WORKFLOW[FinancialWorkflowRepository<br/>internal unit of work]
+        SESSION[Provider-selected workflow session]
     end
 
     subgraph Storage[Persistence]
         DATABASE[(PostgreSQL)]
-        FIXTURES[(Mock fixtures)]
+        FIXTURES[(Shared process-local mock stores)]
     end
 
     UI --> FORM
@@ -48,6 +50,10 @@ flowchart LR
     BINDING --> MOCK
     PRISMA --> DATABASE
     MOCK --> FIXTURES
+    SERVER_SERVICE --> WORKFLOW
+    WORKFLOW --> SESSION
+    SESSION -->|serializable transaction| PRISMA
+    SESSION -->|staged writes and conflict checks| MOCK
 
     DATABASE --> CONTROLLER
     FIXTURES --> CONTROLLER
@@ -66,3 +72,6 @@ flowchart LR
 - Provider selection happens in module dependency injection.
 - Stable repositories depend on datasource ports, not concrete adapters.
 - Prisma is the persistence source of truth for database-backed modes.
+- Investment creation/update and contribution/withdrawal commands use the workflow session for coordinated lookups and writes, while retaining existing feature repositories and service rules.
+- The optional database transaction handle is passed through to existing repository writes; services do not query Prisma directly. Mock adapters see staged stores during the workflow and committed stores otherwise.
+- Mock success publishes staged records together; failures discard them. No database connection, durable storage or cross-provider data copying is implied.

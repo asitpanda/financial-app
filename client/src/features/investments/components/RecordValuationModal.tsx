@@ -97,8 +97,8 @@ export default function RecordValuationModal({
       });
       return false;
     }
-    if (!formData.marketValue || Number(formData.marketValue) <= 0) {
-      pushNotification({ message: 'Market value must be greater than 0', type: 'error' });
+    if (!formData.marketValue.trim() || !Number.isFinite(Number(formData.marketValue)) || Number(formData.marketValue) < 0) {
+      pushNotification({ message: 'Market value must be zero or greater', type: 'error' });
       return false;
     }
     return true;

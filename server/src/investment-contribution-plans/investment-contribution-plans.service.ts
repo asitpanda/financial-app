@@ -16,6 +16,7 @@ import type {
   InvestmentContributionPlanRecord,
   PreviewOpeningBalanceOccurrence,
   RecurringPlanLike,
+  ScheduledContributionOccurrence,
 } from './investment-contribution-plan.types';
 import { ContributionPlanRepository } from './repositories/contribution-plan.repository';
 import {
@@ -113,7 +114,10 @@ export class InvestmentContributionPlansService {
 
   async create(createDto: CreateInvestmentContributionPlanDto, userId?: number) {
     if (userId !== undefined) {
-      await this.assertOpenInvestment(createDto.investmentId, userId);
+      await this.assertOpenInvestment(
+        createDto.investmentId, userId, undefined,
+        this.normalizePlanStatus(createDto.status) === 'active',
+      );
     }
 
     this.validatePlanMutationInput(createDto);
@@ -130,6 +134,35 @@ export class InvestmentContributionPlansService {
 
   async findAllByInvestmentIds(investmentIds: number[]) {
     return this.repository.findAllByInvestmentIds(investmentIds);
+  }
+
+  async findScheduledOccurrencesByInvestmentIds(
+    investmentIds: number[],
+    startDate: Date,
+    cutoffDate: Date,
+  ): Promise<ScheduledContributionOccurrence[]> {
+    if (investmentIds.length === 0) return [];
+
+    const plans = await this.repository.findAllByInvestmentIds(investmentIds);
+    return plans
+      .filter((plan) => this.normalizePlanStatus(plan.status) === 'active')
+      .flatMap((plan) =>
+        this.scheduleCalculator
+          .calculateDueDates({
+            anchorDate: plan.anchorDate,
+            cadenceUnit: this.toCadenceUnit(plan.cadenceUnit),
+            cadenceInterval: Number(plan.cadenceInterval),
+            startDate: plan.nextDueDate ?? startDate,
+            cutoffDate,
+            endDate: plan.endDate ?? undefined,
+          })
+          .map((dueDate) => ({
+            planId: plan.id,
+            investmentId: plan.investmentId,
+            dueDate: this.toDateOnlyString(dueDate),
+            amount: Number(plan.amount),
+          })),
+      );
   }
 
   async findAllActiveByUser(userId: number) {
@@ -231,7 +264,7 @@ export class InvestmentContributionPlansService {
     userId: number,
     transaction?: Prisma.TransactionClient,
   ) {
-    await this.assertOpenInvestment(investmentId, userId, transaction);
+    await this.assertOpenInvestment(investmentId, userId, transaction, true);
     this.validatePlanDates(dto.anchorDate, dto.endDate);
 
     const today = this.toUtcDateOnly(new Date());
@@ -362,21 +395,20 @@ export class InvestmentContributionPlansService {
   async update(id: string, updateDto: UpdateInvestmentContributionPlanDto, userId?: number, transaction?: Prisma.TransactionClient) {
     const plan = await this.findOne(id, userId, transaction);
     if (!plan) return null;
-
-    if (userId !== undefined) {
-      await this.assertOpenInvestment(plan.investmentId, userId, transaction);
-      const investmentId = String(updateDto.investmentId ?? plan.investmentId);
-      await this.assertOpenInvestment(investmentId, userId, transaction);
-    }
-
-    this.validatePlanMutationInput(updateDto, plan);
-
-    const targetInvestmentId = String(updateDto.investmentId ?? plan.investmentId);
     const targetStatus =
       updateDto.status !== undefined
         ? this.normalizePlanStatus(updateDto.status)
         : this.normalizePlanStatus(plan.status);
 
+    if (userId !== undefined) {
+      await this.assertOpenInvestment(plan.investmentId, userId, transaction);
+      const investmentId = String(updateDto.investmentId ?? plan.investmentId);
+      await this.assertOpenInvestment(investmentId, userId, transaction, targetStatus === 'active');
+    }
+
+    this.validatePlanMutationInput(updateDto, plan);
+
+    const targetInvestmentId = String(updateDto.investmentId ?? plan.investmentId);
     if (targetStatus === 'active') {
       await this.assertNoConflictingActivePlan(targetInvestmentId, id);
     }
@@ -442,12 +474,7 @@ export class InvestmentContributionPlansService {
       throw new BadRequestException('Paused recurring plans cannot advance due dates');
     }
 
-    // Update the plan
-    const updateDto: UpdateInvestmentContributionPlanDto = {
-      nextDueDate: this.calculateNextDueDate(plan),
-    };
-
-    return this.repository.update(String(id), updateDto, transaction);
+    return this.repository.advanceNextDueDate(String(id), transaction);
   }
 
   async generateDueRecurringInvestmentEvents(cutoffDate: Date) {
@@ -491,10 +518,18 @@ export class InvestmentContributionPlansService {
     return investment;
   }
 
-  private async assertOpenInvestment(investmentId: string | number, userId: number, transaction?: Prisma.TransactionClient) {
+  private async assertOpenInvestment(
+    investmentId: string | number,
+    userId: number,
+    transaction?: Prisma.TransactionClient,
+    activatingPlan = false,
+  ) {
     const investment = await this.assertOwnedInvestment(String(investmentId), userId, transaction);
     if (String(investment.status || '').trim().toLowerCase() === 'closed') {
       throw new BadRequestException('Closed investments cannot be modified.');
+    }
+    if (activatingPlan && String(investment.status || '').trim().toLowerCase() === 'matured') {
+      throw new BadRequestException('Contribution schedules cannot be activated for matured investments.');
     }
     return investment;
   }

@@ -1,5 +1,6 @@
 import { dateFromBaseDate } from './shared';
 import type { GoalRecord } from './types';
+import { createMockStore } from './mock-unit-of-work';
 
 const baseDate = new Date();
 
@@ -96,4 +97,4 @@ export const mockGoalsData: GoalRecord[] = [
   },
 ];
 
-export const mockGoalsStore = [...mockGoalsData];
+export const mockGoalsStore = createMockStore(mockGoalsData);

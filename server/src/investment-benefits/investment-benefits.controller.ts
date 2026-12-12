@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUserId } from '../auth/current-user-id.decorator';
 import { CreateInvestmentBenefitDto } from './dto/create-investment-benefit.dto';
 import { QuickRealizeInvestmentBenefitDto, RealizeInvestmentBenefitDto } from './dto/realize-investment-benefit.dto';
@@ -44,6 +44,7 @@ export class InvestmentBenefitsController {
   }
 
   @Patch('investments/:investmentId/benefits/:benefitId')
+  @ApiOperation({ summary: 'Update a benefit', description: 'Expected benefits may be edited or cancelled. Receipt requires realization, not a status-only edit. Received or realization-linked financial details are immutable; notes may be changed while the investment is open.' })
   update(
     @Param('investmentId', ParseIntPipe) investmentId: number,
     @Param('benefitId', ParseIntPipe) benefitId: number,
@@ -54,6 +55,7 @@ export class InvestmentBenefitsController {
   }
 
   @Delete('investments/:investmentId/benefits/:benefitId')
+  @ApiOperation({ summary: 'Delete an unrealized benefit', description: 'Received or realization-linked benefits cannot be deleted independently. Closed investments cannot be modified.' })
   remove(
     @Param('investmentId', ParseIntPipe) investmentId: number,
     @Param('benefitId', ParseIntPipe) benefitId: number,
@@ -63,6 +65,7 @@ export class InvestmentBenefitsController {
   }
 
   @Post('investments/:investmentId/benefits/:benefitId/realize')
+  @ApiOperation({ summary: 'Record actual benefit receipt', description: 'Actual component dates cannot be future. Optional payout transactions must be INVESTMENT with an owned, same-currency destination, no source account and no goal. Destination falls back from the component to the submitted/stored benefit, then investment account. Retained income cannot create a bank receipt. Optional closure records final settlement evidence and pauses active plans atomically; received-benefit financial correction/reversal is not supported.' })
   realize(
     @Param('investmentId', ParseIntPipe) investmentId: number,
     @Param('benefitId', ParseIntPipe) benefitId: number,
@@ -73,6 +76,7 @@ export class InvestmentBenefitsController {
   }
 
   @Post('investments/:investmentId/benefits/quick-realize')
+  @ApiOperation({ summary: 'Create a benefit and record receipt atomically', description: 'Uses the same receipt and closure safeguards as existing-benefit realization. Actual component dates default to now, not a future expected benefit date. Transaction-free manual realization remains supported.' })
   quickRealize(
     @Param('investmentId', ParseIntPipe) investmentId: number,
     @Body() dto: QuickRealizeInvestmentBenefitDto,

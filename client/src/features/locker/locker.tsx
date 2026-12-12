@@ -223,7 +223,7 @@ export default function Locker() {
   const loading = entitiesQuery.isLoading || recordsQuery.isLoading;
 
   return (
-    <Box sx={{ pb:3 }}>
+    <Box>
       <Tabs
         value={tab}
         onChange={(_, value: TabValue) => setTab(value)}
@@ -244,7 +244,7 @@ export default function Locker() {
           <CircularProgress />
         </Box>
       ) : tab === "entities" ? (
-        <SectionCard
+        <SectionCard height="auto"
           title="Information types"
           subtitle="Define reusable structures for the valuable information you want to store."
         >
@@ -264,7 +264,7 @@ export default function Locker() {
           )}
         </SectionCard>
       ) : (
-        <SectionCard
+        <SectionCard height="auto"
           title="Stored information"
           subtitle="View and manage all saved information, with optional filtering by type."
           action={

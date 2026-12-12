@@ -168,9 +168,8 @@ export default function RecordInvestmentActivityModal({
   ];
   const modeConfig = MODES[mode];
   const recurringContributionPlan = contributionPlan ?? investment?.activeContributionPlan;
-  const isRecurringContributionAmountLocked = mode === 'contribution' && (
-    isEditing ? Boolean(editingEvent?.recurringPlanId) : Boolean(recurringContributionPlan?.id)
-  );
+  const isRecurringContributionAmountLocked =
+    mode === 'contribution' && !isEditing && Boolean(recurringContributionPlan?.id);
   const resolvedAccountId =
     investment?.accountId != null && investment?.accountId !== ''
       ? String(investment.accountId)
@@ -306,11 +305,6 @@ export default function RecordInvestmentActivityModal({
 
     if (mode === 'contribution' && !isEditing && !linkingExisting && numericAmount > availableBalance) {
       setError(`Insufficient balance in ${accountLabel}. Available: ${formatCurrency(availableBalance)}.`);
-      return;
-    }
-
-    if (mode === 'withdrawal' && numericAmount > Number(investment?.totalInvested || 0) + (isEditing ? Number(editingEvent?.amount || 0) : 0)) {
-      setError('Withdrawal cannot exceed invested principal.');
       return;
     }
 

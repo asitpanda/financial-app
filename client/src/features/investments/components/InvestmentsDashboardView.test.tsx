@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, userEvent } from "../../../test/test-utils";
 import InvestmentsDashboardView from "./InvestmentsDashboardView";
@@ -13,16 +14,27 @@ const createDashboardProps = (onCreateInvestment = vi.fn()) => ({
   onDrillYear: vi.fn(),
   onResetDrill: vi.fn(),
   dashboardKpis: {} as never,
+  lifetimePerformance: [],
+  contributionSchedule: {
+    month: "2026-12",
+    scheduled: 0,
+    paid: 0,
+    balance: 0,
+    overpaid: 0,
+    quality: "complete" as const,
+    arrears: 0,
+    overdue: 0,
+    upcoming: 0,
+    cashNeeded: 0,
+    nextMonth: "2027-01",
+    nextMonthCashNeeded: 0,
+  },
   categoryBreakdown: [],
-  categoryLabelMap: {},
-  valueSourceSummary: {} as never,
   categoryPerformanceRows: [],
   categorySubBreakdown: [],
   categoryPerformanceSubRows: [],
   holdingRows: [],
-  topCurrentValueItems: [],
   upcomingContributions: [],
-  recentInvestments: [],
   columns: [],
   search: "",
   onSearchChange: vi.fn(),
@@ -56,16 +68,19 @@ const createPopulatedDashboardProps = () => ({
     insuranceSavingsContribution: 0,
     protectionExpenseTotal: 0,
   } as never,
-  valueSourceSummary: {
-    snapshotBackedValue: 0,
-    estimatedValue: 0,
-    investedOnlyValue: 0,
-    snapshotBackedCount: 0,
-    estimatedCount: 0,
-    investedOnlyCount: 0,
-    staleValuationCount: 0,
-    staleValuationValue: 0,
-  } as never,
+  lifetimePerformance: [{
+    currency: "INR",
+    scope: "recorded_history" as const,
+    historyQuality: "partial" as const,
+    investmentCount: 1,
+    closedInvestmentCount: 0,
+    totalContributed: 1000,
+    totalReceived: 0,
+    currentValue: 1200,
+    profitLoss: 200,
+    returnPercentage: 20,
+    unresolvedInvestmentIds: [],
+  }],
 });
 
 describe("InvestmentsDashboardView", () => {
@@ -92,7 +107,7 @@ describe("InvestmentsDashboardView", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent("Portfolio analytics are unavailable");
-    expect(screen.queryByText("Total Contributions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Portfolio Value")).not.toBeInTheDocument();
   });
 
   it("shows the analytics loading state", () => {
@@ -105,7 +120,87 @@ describe("InvestmentsDashboardView", () => {
     );
 
     expect(screen.getByText("Loading portfolio analytics...")).toBeInTheDocument();
-    expect(screen.queryByText("Total Contributions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Portfolio Value")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { ids: [1], message: "1 holding needs valuation or closure details" },
+    { ids: [1, 2], message: "2 holdings need valuation or closure details" },
+  ])("explains unavailable overall performance in its info tooltip: $message", async ({ ids, message }) => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: "investment-1", name: "Index Fund" } as never]}
+        lifetimePerformance={[{
+          ...props.lifetimePerformance[0],
+          profitLoss: null,
+          returnPercentage: null,
+          unresolvedInvestmentIds: ids,
+        }]}
+      />,
+    );
+
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(message, { exact: false })).not.toBeInTheDocument();
+    await user.hover(screen.getByRole("button", { name: "Overall P/L explanation" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(message);
+  });
+
+  it("keeps recorded-history warnings and simple return details in the KPI info tooltip", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...createPopulatedDashboardProps()}
+        investments={[{ id: "investment-1", name: "Index Fund" } as never]}
+      />,
+    );
+
+    expect(screen.queryByText(/Recorded history is partial/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/20\.0%/)).not.toBeInTheDocument();
+    await user.hover(screen.getByRole("button", { name: "Overall P/L explanation" }));
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Recorded history is partial");
+    expect(tooltip).toHaveTextContent("Simple return: +20.0%");
+    expect(tooltip).toHaveTextContent("not annualized");
+  });
+
+  it("renders the reorganized portfolio widgets without retired cards", () => {
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...createPopulatedDashboardProps()}
+        investments={[{ id: "investment-1", name: "Index Fund" } as never]}
+      />,
+    );
+
+    expect(screen.getByText("Portfolio Value")).toBeInTheDocument();
+    expect(screen.getByText("Total Invested")).toBeInTheDocument();
+    expect(screen.getByText("Total Received")).toBeInTheDocument();
+    expect(screen.getByText("Overall P/L")).toBeInTheDocument();
+    expect(screen.getByText("Investment Assets")).toBeInTheDocument();
+    expect(screen.getByText("Asset Type Performance")).toBeInTheDocument();
+    expect(screen.getByText("Capital Deployment")).toBeInTheDocument();
+    expect(screen.getByText("Wealth Growth Breakdown")).toBeInTheDocument();
+    expect(screen.getByText("Breakdown unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Maturity & Benefit Outlook")).toBeInTheDocument();
+    for (const title of [
+      "Portfolio Growth",
+      "Upcoming Contributions & Premiums",
+      "Investment Assets",
+      "Asset Type Performance",
+      "Insurance Position",
+      "Capital Deployment",
+      "Wealth Growth Breakdown",
+      "Maturity & Benefit Outlook",
+    ]) {
+      expect(screen.getByText(title).closest(".MuiPaper-root")).toHaveStyle({ height: "480px" });
+    }
+    expect(screen.getByText("Portfolio Value").closest(".MuiPaper-root")).not.toHaveStyle({ height: "480px" });
+    expect(screen.queryByText("Source of Value")).not.toBeInTheDocument();
+    expect(screen.queryByText("Allocation Mix")).not.toBeInTheDocument();
+    expect(screen.queryByText("Top Holdings by Current Value")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recently Added")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -131,9 +226,109 @@ describe("InvestmentsDashboardView", () => {
       );
 
       expect(screen.getByText(message)).toBeInTheDocument();
-      expect(screen.getByText("Total Contributions")).toBeInTheDocument();
+      expect(screen.getByText("Maturity & Benefit Outlook").closest(".MuiPaper-root")).toHaveStyle({ height: "480px" });
+      expect(screen.getByText("Portfolio Value")).toBeInTheDocument();
     },
   );
+
+  it("opens itemized next-month and current payments directly from their cash-needed amounts", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        contributionSchedule={{
+          ...props.contributionSchedule,
+          scheduled: 550,
+          paid: 150,
+          balance: 400,
+          cashNeeded: 400,
+          nextMonthCashNeeded: 200,
+          pendingPayments: [{ investmentId: 1, planId: 7, dueDate: "2026-12-15", amount: 100 }],
+          currentPayments: [
+            { investmentId: 1, planId: 7, dueDate: "2026-12-01", amount: 50, paidAmount: 50, remainingAmount: 0 },
+            { investmentId: 1, planId: 7, dueDate: "2026-12-08", amount: 400, paidAmount: 100, remainingAmount: 300 },
+            { investmentId: 1, planId: 7, dueDate: "2026-12-15", amount: 100, paidAmount: 0, remainingAmount: 100 },
+          ],
+          nextMonthPayments: [
+            { investmentId: 1, planId: 7, dueDate: "2027-01-15", amount: 75 },
+            { investmentId: 1, planId: 7, dueDate: "2027-01-22", amount: 125 },
+          ],
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /View next month contributions and premiums/ }));
+    const nextMonthList = screen.getByRole("list", { name: "Payments for Jan 2027" });
+    expect(within(nextMonthList).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(nextMonthList).getAllByText("Monthly Fund")).toHaveLength(2);
+    expect(within(nextMonthList).getByText("75")).toBeInTheDocument();
+    expect(within(nextMonthList).getByText("125")).toBeInTheDocument();
+    expect(within(nextMonthList).queryByText("100")).not.toBeInTheDocument();
+    expect(screen.getByText("Scheduled Payments")).toBeInTheDocument();
+    expect(screen.queryByText(/This month remaining:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Total cash needed:/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close drawer" }));
+    await user.click(await screen.findByRole("button", { name: /View payments for December 2026/ }));
+    const currentMonthList = screen.getByRole("list", { name: "Payments for December 2026" });
+    const currentMonthRows = within(currentMonthList).getAllByRole("listitem");
+    expect(currentMonthRows).toHaveLength(3);
+    expect(within(currentMonthRows[0]).getByText("Part-paid")).toBeInTheDocument();
+    expect(within(currentMonthRows[1]).getByText("Pending")).toBeInTheDocument();
+    expect(within(currentMonthRows[2]).getByText("Paid")).toBeInTheDocument();
+    expect(within(currentMonthList).getByText("100")).toBeInTheDocument();
+    expect(within(currentMonthList).getByText("Paid")).toBeInTheDocument();
+    expect(within(currentMonthList).getByText("Part-paid")).toBeInTheDocument();
+    expect(within(currentMonthList).getByText("Pending")).toBeInTheDocument();
+    expect(within(currentMonthList).getByText("Paid: 100 · Remaining: 300")).toBeInTheDocument();
+  });
+
+  it("keeps paid history accessible when current cash needed is zero", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        contributionSchedule={{
+          ...props.contributionSchedule,
+          scheduled: 250,
+          paid: 250,
+          pendingPayments: [],
+          currentPayments: [
+            { investmentId: 1, planId: 7, dueDate: "2026-12-01", amount: 250, paidAmount: 250, remainingAmount: 0 },
+          ],
+        }}
+      />,
+    );
+
+    const currentMonthButton = screen.getByRole("button", { name: /View payments for December 2026/ });
+    expect(currentMonthButton).toBeEnabled();
+    expect(currentMonthButton).toHaveTextContent("0");
+    await user.click(currentMonthButton);
+    expect(screen.getByText("All scheduled payments are paid.")).toBeInTheDocument();
+    const payments = screen.getByRole("list", { name: "Payments for December 2026" });
+    expect(within(payments).getByText("Monthly Fund")).toBeInTheDocument();
+    expect(within(payments).getByText("Paid")).toBeInTheDocument();
+    expect(within(payments).getByText("Paid: 250 · Remaining: 0")).toBeInTheDocument();
+  });
+
+  it("shows an empty next-month list when no unpaid payments remain", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        contributionSchedule={{ ...props.contributionSchedule, nextMonthPayments: [] }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /View next month contributions and premiums/ }));
+    expect(screen.getByText("No unpaid contributions or premiums for Jan 2027.")).toBeInTheDocument();
+  });
 
   it("routes an upcoming contribution to the recording workflow", async () => {
     const user = userEvent.setup();
@@ -205,24 +400,24 @@ describe("InvestmentsDashboardView", () => {
             insuranceSavingsContribution: 0,
             protectionExpenseTotal: 0,
           }}
-          valueSourceSummary={{
-            snapshotBackedValue: 0,
-            estimatedValue: 0,
-            investedOnlyValue: 0,
-            snapshotBackedCount: 0,
-            estimatedCount: 0,
-            investedOnlyCount: 0,
-            insuranceSavingsWithValueCount: 0,
-            insuranceSavingsWithValueValue: 0,
-            insuranceSavingsWithoutValueCount: 0,
-            staleValuationCount: 0,
-            staleValuationValue: 0,
-            snapshotBackedIds: [],
-            estimatedIds: [],
-            investedOnlyIds: [],
-            insuranceSavingsWithValueIds: [],
-            insuranceSavingsWithoutValueIds: [],
-            staleValuationIds: [],
+          lifetimePerformance={createPopulatedDashboardProps().lifetimePerformance}
+          contributionSchedule={{
+            month: "2026-12",
+            scheduled: 500,
+            paid: 200,
+            balance: 300,
+            overpaid: 0,
+            quality: "complete",
+            arrears: 100,
+            overdue: 100,
+            upcoming: 200,
+            cashNeeded: 400,
+            nextMonth: "2027-01",
+            nextMonthCashNeeded: 750,
+            pendingPayments: [
+              { investmentId: investment.id, planId: plan.id, dueDate: '2026-11-10', amount: 100 },
+              { investmentId: investment.id, planId: plan.id, dueDate: '2026-12-10', amount: 300 },
+            ],
           }}
           upcomingContributions={[contribution as never]}
           onRecordContribution={onRecordContribution}
@@ -238,7 +433,22 @@ describe("InvestmentsDashboardView", () => {
 
     renderWithProviders(<DashboardWithFocusState />);
 
-    await user.click(screen.getByRole("button", { name: "Record" }));
+    expect(
+      screen.getByRole("img", {
+        name: "Payments for December 2026: 600 scheduled including arrears, 200 paid, 200 overdue, 200 upcoming",
+      }),
+    ).toBeInTheDocument();
+    const progressBar = screen.getByRole("img", {
+      name: "Payments for December 2026: 600 scheduled including arrears, 200 paid, 200 overdue, 200 upcoming",
+    });
+    expect(parseFloat((progressBar.children[0] as HTMLElement).style.width)).toBeCloseTo(100 / 3);
+    expect(screen.getByText("750")).toBeInTheDocument();
+    expect(screen.getByText("Next Month Cash Needed")).toBeInTheDocument();
+    expect(screen.getByText("Arrears")).toBeInTheDocument();
+    expect(screen.getAllByText("400")).toHaveLength(2);
+    expect(screen.getByText(/2 pending payment\(s\)/)).toHaveTextContent("250 per payment");
+
+    await user.click(screen.getByRole("button", { name: "Contribute" }));
 
     expect(onRecordContribution).toHaveBeenCalledWith(contribution, plan);
 

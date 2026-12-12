@@ -46,9 +46,9 @@ export default function Settings() {
   }, [sessionId]);
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 960, mx: "auto", width: "100%", boxSizing: "border-box" }}>
+    <Box sx={{ maxWidth: 960, mx: "auto", width: "100%", boxSizing: "border-box" }}>
       <Typography variant="h5" component="h1" sx={{ fontWeight: 600, mb: 2.5 }}>Settings</Typography>
-      <SectionCard sx={{ p: 0, overflow: "hidden" }}>
+      <SectionCard height="auto" sx={{ p: 0, overflow: "hidden" }}>
       <Stack component="form" spacing={0} aria-busy={isSaving || mutation.isPending || query.isFetching} onSubmit={(event) => {
         event.preventDefault();
         if (dirty && !controlsDisabled) {

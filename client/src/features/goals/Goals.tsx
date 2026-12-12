@@ -433,7 +433,7 @@ export default function Goals() {
   );
 
   return (
-    <main className="flex-1 w-full">
+    <div className="w-full">
       <div className="w-full">
         {error && !drawerOpen && !dialogOpen ? (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -521,7 +521,7 @@ export default function Goals() {
               mb: 2,
             }}
           >
-            <SectionCard
+            <SectionCard height="auto"
               title="Goal Progress Overview"
               empty={goalInsights.totalGoals === 0}
               emptyState={{
@@ -694,7 +694,7 @@ export default function Goals() {
               </Box>
             </SectionCard>
 
-            <SectionCard
+            <SectionCard height="auto"
               title="Upcoming Deadlines"
               empty={goalInsights.upcomingDeadlines.length === 0}
               emptyState={{
@@ -747,7 +747,7 @@ export default function Goals() {
 
         {!isFirstGoalSetup ? (
           <Box ref={goalTableRef}>
-            <SectionCard
+            <SectionCard height="auto"
               title="Goal Details Table"
               empty={!loading && rows.length === 0}
               emptyState={goalTableEmptyState}
@@ -915,6 +915,6 @@ export default function Goals() {
           onConfirm={handleDelete}
         />
       </div>
-    </main>
+    </div>
   );
 }

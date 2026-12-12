@@ -7,10 +7,10 @@ export class InvestmentPerformanceHistoryPointResponseDto {
   @ApiProperty()
   currentValue: number;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Gross contributed capital through this point, including opening capital and qualifying savings-linked premiums; not reduced by withdrawals.' })
   investedValue: number;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Remaining value plus cumulative withdrawals/benefit receipts minus gross contributed capital.' })
   gainLossValue: number;
 
   @ApiProperty()

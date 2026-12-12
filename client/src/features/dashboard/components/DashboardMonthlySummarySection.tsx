@@ -18,7 +18,7 @@ export default function DashboardMonthlySummarySection({
   const formatCurrency = useCurrencyFormatter();
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Monthly Summary"
       className="h-full shadow-[0_16px_40px_rgba(15,23,42,0.06)]"
       empty={summary.totalTransactions === 0}

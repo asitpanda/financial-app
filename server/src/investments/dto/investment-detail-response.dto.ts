@@ -77,20 +77,26 @@ export class InvestmentDetailResponseDto {
   @ApiPropertyOptional()
   currentValue?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Actual withdrawals plus received benefits for a closed investment.' })
   realizedAmount?: number;
 
-  @ApiPropertyOptional()
-  realizedProfitLoss?: number;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded receipts minus gross capital; null without sufficient capital and closure evidence. Not trade-level realized gains.' })
+  realizedProfitLoss?: number | null;
 
-  @ApiPropertyOptional()
-  realizedProfitLossPercentage?: number;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Simple return on gross capital; null when closure evidence or a positive capital denominator is unavailable.' })
+  realizedProfitLossPercentage?: number | null;
 
   @ApiPropertyOptional()
   startDate?: string | null;
 
   @ApiProperty()
   status: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Actual settlement date recorded by benefit-driven closure, not the maturity or valuation date. Legacy records can be null.' })
+  closedAt?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Unique final settlement benefit reference; null for legacy closures without recorded evidence.' })
+  closingBenefitId?: number | null;
 
   @ApiPropertyOptional()
   maturityDate?: string | null;

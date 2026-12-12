@@ -757,7 +757,7 @@ export default function Transactions({
   });
 
   return (
-    <main className="flex-1 w-full">
+    <div className="w-full">
       <div className="w-full">
         {errorMessage && !drawerOpen && !dialogOpen ? (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -961,7 +961,7 @@ export default function Transactions({
 
         {!isFirstTransactionSetup ? (
           <Box ref={transactionTableRef}>
-            <SectionCard
+            <SectionCard height="auto"
               empty={!loading && rows.length === 0}
               emptyState={transactionTableEmptyState}
             >
@@ -1052,6 +1052,6 @@ export default function Transactions({
           onConfirm={handleDelete}
         />
       </div>
-    </main>
+    </div>
   );
 }

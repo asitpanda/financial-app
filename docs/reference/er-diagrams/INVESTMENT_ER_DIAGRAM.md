@@ -1,6 +1,6 @@
 # Database ER Diagram
 
-This document is generated from the canonical PostgreSQL schema in [server/prisma/sql/core_schema.sql](../../../server/prisma/sql/core_schema.sql). The Prisma models in [server/prisma/schema.prisma](../../../server/prisma/schema.prisma) provide application-side naming context.
+This document reflects the canonical PostgreSQL schema in [server/prisma/sql/core_schema.sql](../../../server/prisma/sql/core_schema.sql). The Prisma models in [server/prisma/schema.prisma](../../../server/prisma/schema.prisma) provide application-side naming context.
 
 ## Complete ERD
 
@@ -42,6 +42,7 @@ erDiagram
     INVESTMENT_CONTRIBUTION_PLANS o|--o{ INVESTMENT_EVENTS : generates
     TRANSACTIONS o|--o| INVESTMENT_EVENTS : linked_transaction
     INVESTMENT_BENEFITS o|--o{ INVESTMENT_EVENTS : linked_benefit
+    INVESTMENT_BENEFITS o|--o| INVESTMENTS : final_settlement
 
     USERS {
         int id PK
@@ -158,6 +159,8 @@ erDiagram
         float currentValue
         text currentValueSource
         timestamptz lastValuationAt
+        timestamp closedAt
+        int closingBenefitId FK, UK
         float insuranceCover
         InvestmentContributionMode contributionMode
         text notes
@@ -261,6 +264,8 @@ erDiagram
 - `investment_events.linkedTransactionId` is nullable and unique, so a transaction can link to at most one investment event. The foreign key uses `ON DELETE SET NULL`.
 - `investment_events` can optionally link to a contribution plan and benefit. The recurring-event unique index prevents duplicate `(recurringPlanId, dueDate, eventType)` combinations.
 - `investment_benefits.destinationAccountId` optionally identifies the financial account receiving a benefit and uses `ON DELETE SET NULL`.
+- `investments.closingBenefitId` is nullable and unique, with `ON DELETE RESTRICT` and `ON UPDATE CASCADE`. It is separate from the ordinary investment-to-benefits ownership relationship. `closedAt` is nullable `TIMESTAMP(3)` without time zone; legacy closures are not backfilled.
+- Existing databases require the [closure metadata upgrade](../../../server/prisma/sql/add_investment_closure_metadata.sql) before deployment. The script is prepared, not applied; fresh baseline SQL already contains these additions.
 - `locker_entities` belong to users and contain `locker_records`; deleting either the parent user or entity cascades to dependent records.
 - `app_meta_config_ref` and `investment_asset_taxonomy` are self-referencing trees. Their nullable parent references use `ON DELETE SET NULL`.
 - The `investments` trigger `validate_investment_meta_config_pair` requires active investment asset-type and asset-category config rows whose parent relationship matches.

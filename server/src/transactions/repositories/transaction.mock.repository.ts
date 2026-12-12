@@ -6,6 +6,7 @@ import { UpdateTransactionDto } from '../dto/update-transaction.dto';
 import { mockTransactionsStore as mockTransactions } from '../../mockdata/transactions';
 import { mockGoalsStore } from '../../mockdata/goals';
 import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
+import { mockInvestmentEventsStore, mockInvestmentsStore } from '../../mockdata/financial-state';
 import type { TransactionRecord } from '../transaction.types';
 import type {
   TransactionGoalDeltaSource,
@@ -16,6 +17,19 @@ import type {
 const nextTransactionId = () => (mockTransactions.length ? Math.max(...mockTransactions.map((transaction) => transaction.id)) + 1 : 1);
 const normalizeNullableNumber = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? null : Number(value);
+
+const withInvestmentContext = (transaction: TransactionRecord): TransactionRecord => {
+  const event = mockInvestmentEventsStore.find((item) => item.linkedTransactionId === transaction.id);
+  const investment = event && mockInvestmentsStore.find((item) =>
+    item.id === event.investmentId && item.userId === transaction.userId);
+  return {
+    ...transaction,
+    investment: investment ? {
+      id: investment.id, name: investment.name, institutionName: investment.institutionName,
+    } : null,
+    investmentEventType: investment && event ? event.eventType : null,
+  };
+};
 
 const resolveGoalDelta = (transaction: TransactionGoalDeltaSource) => {
   if (!transaction?.goalId) return 0;
@@ -34,7 +48,7 @@ const applyGoalDelta = (goalId: number | null | undefined, delta: number, userId
 @Injectable()
 export class TransactionMockRepository implements ITransactionDataSourcePort {
   async findAll(userId: number): Promise<TransactionRecord[]> {
-    return mockTransactions.filter((t) => t.userId === userId);
+    return mockTransactions.filter((t) => t.userId === userId).map(withInvestmentContext);
   }
 
   async findPage(userId: number, query: TransactionListQuery): Promise<TransactionListResult> {
@@ -68,7 +82,7 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
       return (leftValue - rightValue) * direction || (left.id - right.id) * direction;
     });
     const offset = (query.page - 1) * query.limit;
-    return { items: matching.slice(offset, offset + query.limit), total: matching.length };
+    return { items: matching.slice(offset, offset + query.limit).map(withInvestmentContext), total: matching.length };
   }
 
   async findAllForAccount(userId: number, accountId: number): Promise<TransactionRecord[]> {
@@ -76,7 +90,8 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
       .filter((transaction) => transaction.userId === userId && (
         transaction.sourceAccountId === accountId || transaction.destinationAccountId === accountId
       ))
-      .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime() || left.id - right.id);
+      .sort((left, right) => new Date(left.date).getTime() - new Date(right.date).getTime() || left.id - right.id)
+      .map(withInvestmentContext);
   }
 
   async getPeriodTypeTotals(userId: number, fromDate?: string, toDate?: string) {
@@ -87,7 +102,7 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
       const timestamp = new Date(transaction.date).getTime();
       if (transaction.userId !== userId || (from !== null && timestamp < from) || (to !== null && timestamp > to)) continue;
       const existing = totals.get(transaction.type) ?? { type: transaction.type, amount: 0, count: 0 };
-      if (!(transaction.type === 'INCOME' && transaction.investmentEventType === 'WITHDRAWAL_PRINCIPAL')) {
+      if (!(transaction.type === 'INCOME' && withInvestmentContext(transaction).investmentEventType === 'WITHDRAWAL_PRINCIPAL')) {
         existing.amount += Number(transaction.amount || 0);
       }
       existing.count += 1;
@@ -97,7 +112,8 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
   }
 
   async findOne(id: number, userId: number): Promise<TransactionRecord | null> {
-    return mockTransactions.find((t) => t.id === id && t.userId === userId) ?? null;
+    const transaction = mockTransactions.find((t) => t.id === id && t.userId === userId);
+    return transaction ? withInvestmentContext(transaction) : null;
   }
 
   async create(data: CreateTransactionDto, userId: number): Promise<TransactionRecord> {
@@ -170,12 +186,12 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
     return mockTransactions.filter(
       (t) =>
         t.userId === userId && t.date >= startDate && t.date <= endDate,
-    );
+    ).map(withInvestmentContext);
   }
 
   async findByType(userId: number, type: TransactionType): Promise<TransactionRecord[]> {
     return mockTransactions.filter(
       (t) => t.userId === userId && t.type === type,
-    );
+    ).map(withInvestmentContext);
   }
 }

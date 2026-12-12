@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 import { IsNotFutureDate } from '../../common/validators/is-not-future-date.validator';
 
 export class CreateValuationSnapshotDto {
@@ -19,9 +19,10 @@ export class CreateValuationSnapshotDto {
   @IsNotFutureDate()
   snapshotDate: string;
 
-  @ApiProperty()
+  @ApiProperty({ minimum: 0, description: 'Observed investment value. Zero is valid; negative values are rejected.' })
   @IsNotEmpty()
   @IsNumber()
+  @Min(0)
   marketValue: number;
 
   @ApiProperty({ required: false })

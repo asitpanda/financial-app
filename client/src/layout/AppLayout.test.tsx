@@ -13,7 +13,11 @@ describe("AppLayout", () => {
     );
 
     expect(screen.getByText("You are on - Transactions")).toBeInTheDocument();
-    expect(screen.getByText("Transaction content")).toBeInTheDocument();
+    const main = screen.getByRole("main");
+    const header = screen.getByRole("banner");
+    expect(main).toContainElement(screen.getByText("Transaction content"));
+    expect(header).toHaveTextContent("You are on - Transactions");
+    expect(main).not.toContainElement(header);
 
     await userEvent.click(screen.getByRole("button", { name: "Goals" }));
 

@@ -313,6 +313,8 @@ model Investment {
   currentValue        Float    @default(0)
   currentValueSource  String?
   lastValuationAt     DateTime?
+  closedAt            DateTime?
+  closingBenefitId    Int?     @unique
   insuranceCover      Float?
   contributionMode    InvestmentContributionMode @default(ONE_TIME)
   // Per-product exception when the category default doesn't fit; resolution: override ?? assetCategoryRef.accountingTreatment
@@ -329,7 +331,8 @@ model Investment {
   investmentEvents   InvestmentEvent[]
   contributionPlans  InvestmentContributionPlan[]
   valuationSnapshots ValuationSnapshot[]
-  benefits           InvestmentBenefit[]
+  benefits           InvestmentBenefit[] @relation("InvestmentBenefits")
+  closingBenefit     InvestmentBenefit? @relation("InvestmentClosingBenefit", fields: [closingBenefitId], references: [id], onDelete: Restrict)
 
   @@index([userId])
   @@index([accountId])
@@ -417,7 +420,8 @@ model InvestmentBenefit {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  investment   Investment       @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  investment   Investment       @relation("InvestmentBenefits", fields: [investmentId], references: [id], onDelete: Cascade)
+  closedInvestment Investment?  @relation("InvestmentClosingBenefit")
   destinationAccount FinancialAccount? @relation("BenefitDestinationAccount", fields: [destinationAccountId], references: [id], onDelete: SetNull)
   realizedEvents InvestmentEvent[]
 

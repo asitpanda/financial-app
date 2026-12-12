@@ -336,10 +336,10 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     showAccountDrawer ||
     showInvestmentDrawer;
 
-  if (loading) return <div className="p-6">Loading...</div>;
+  if (loading) return <div>Loading...</div>;
 
   return (
-    <main className="flex-1 space-y-3 pb-2">
+    <div className="space-y-3">
       {error && !hasOverlayOpen ? (
         <Alert severity="error">{error}</Alert>
       ) : null}
@@ -455,6 +455,6 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
         title={editAccount ? "Edit Account" : "Add Account"}
         submitLabel={editAccount ? "Update" : "Add"}
       />
-    </main>
+    </div>
   );
 }

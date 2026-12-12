@@ -36,7 +36,7 @@ export default function DashboardRecentTransactionsSection({
   const formatShortDate = useDateFormatter();
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Recent Transactions"
       action={
         <button

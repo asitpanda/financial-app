@@ -99,6 +99,8 @@ type InvestmentFormDrawerProps = {
   accounts?: Array<Pick<FinancialAccountRecord, "id" | "name" | "currency">>;
   assetTypeConfigs?: InvestmentAssetTypeConfig[];
   taxonomyNodes?: InvestmentAssetTaxonomyNode[];
+  onManageTaxonomy?: () => void;
+  taxonomyManagementOpen?: boolean;
   title?: string;
   submitLabel?: string;
   submitError?: string;
@@ -112,6 +114,8 @@ export default function InvestmentFormDrawer({
   accounts = [],
   assetTypeConfigs = [],
   taxonomyNodes = [],
+  onManageTaxonomy,
+  taxonomyManagementOpen = false,
   title = "Add Investment",
   submitLabel = "Add",
   submitError = "",
@@ -328,6 +332,12 @@ export default function InvestmentFormDrawer({
   };
 
   const handleSubmit = async () => {
+    if (form.assetTaxonomyId && !taxonomyNodes.some(
+      (node) => String(node.id) === String(form.assetTaxonomyId),
+    )) {
+      setLocalSubmitError("Selected bucket is no longer available. Choose another bucket.");
+      return;
+    }
     const validationErrors = validateInvestmentForm(form);
     if (!initialValues && !isRecurring && Number(form.totalInvested || 0) <= 0) {
       validationErrors.totalInvested =
@@ -674,7 +684,7 @@ export default function InvestmentFormDrawer({
           <Alert severity="error">{resolvedSubmitError}</Alert>
         ) : null}
 
-        <SectionCard
+        <SectionCard height="auto"
           title="Investment Setup"
           subtitle="Keep the drawer on one screen, but shape the top of the form like the wireframe so type and contribution decisions happen first."
         >
@@ -756,7 +766,7 @@ export default function InvestmentFormDrawer({
                   <AppButton
                     variant="outlined"
                     onClick={() => setTypePickerOpen(true)}
-                    disabled={!investmentTypeTreeItems.length}
+                    disabled={!investmentTypeTreeItems.length && !onManageTaxonomy}
                   >
                     Choose Bucket
                   </AppButton>
@@ -839,7 +849,7 @@ export default function InvestmentFormDrawer({
           </Stack>
         </SectionCard>
 
-        <SectionCard
+        <SectionCard height="auto"
           title="Investment Details"
           subtitle="These fields belong to the investment record itself."
         >
@@ -907,7 +917,7 @@ export default function InvestmentFormDrawer({
           </Box>
         </SectionCard>
 
-        <SectionCard
+        <SectionCard height="auto"
           title="Investment Valuation"
           subtitle="These fields belong to the investment record and describe value only; they do not create recurring-plan history."
         >
@@ -980,7 +990,7 @@ export default function InvestmentFormDrawer({
         </SectionCard>
 
         {isRecurring ? (
-          <SectionCard
+          <SectionCard height="auto"
             title="Recurring Plan"
             subtitle="These fields update the recurring contribution plan attached to this investment."
           >
@@ -1203,7 +1213,7 @@ export default function InvestmentFormDrawer({
           </SectionCard>
         ) : null}
 
-        {!initialValues ? <SectionCard
+        {!initialValues ? <SectionCard height="auto"
           title="Expected Benefits"
           subtitle="Optional: Add contractual future payouts (maturity, surrender, interest, bonuses, etc.)."
         >
@@ -1361,7 +1371,7 @@ export default function InvestmentFormDrawer({
           </Stack>
         </SectionCard> : null}
 
-        <SectionCard title="Notes">
+        <SectionCard height="auto" title="Notes">
           <LabeledTextareaField
             labelText="Internal Notes"
             value={form.notes}
@@ -1372,7 +1382,7 @@ export default function InvestmentFormDrawer({
       </Stack>
 
       <Dialog
-        open={typePickerOpen}
+        open={typePickerOpen && !taxonomyManagementOpen}
         onClose={() => setTypePickerOpen(false)}
         fullWidth
         maxWidth="sm"
@@ -1431,7 +1441,12 @@ export default function InvestmentFormDrawer({
             </Paper>
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
+        <DialogActions sx={{ px: 3, py: 2, flexWrap: "wrap", gap: 1 }}>
+          {onManageTaxonomy ? (
+            <AppButton variant="text" onClick={onManageTaxonomy} sx={{ mr: "auto" }}>
+              Manage Taxonomy
+            </AppButton>
+          ) : null}
           <AppButton
             variant="outlined"
             onClick={() => setTypePickerOpen(false)}

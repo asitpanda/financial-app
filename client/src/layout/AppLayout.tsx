@@ -14,8 +14,10 @@ export default function AppLayout({ activeScreen, onNavigate, children }: AppLay
   return (
     <Sidebar onNavigate={onNavigate} activeRoute={activeScreen}>
       <Header activeScreen={activeScreen} />
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {children}
+      <Box component="main" sx={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', scrollbarGutter: 'stable' }}>
+        <Box sx={{ p: 2, minWidth: 0 }}>
+          {children}
+        </Box>
       </Box>
     </Sidebar>
   );

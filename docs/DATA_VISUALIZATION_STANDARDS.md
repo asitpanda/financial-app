@@ -1,0 +1,77 @@
+# My Financial — Data Visualization Standards
+
+Status: proposed repository standard, based on agreed product direction. MUST denotes required behavior; SHOULD denotes a default that may be changed with a documented rationale. Module mappings are design defaults, not schema contracts.
+
+## Product scope
+MUST preserve aggregate personal wealth monitoring, historical onboarding, manual valuations and manual contribution confirmation. Reuse existing architecture and theme. No live market tracking, units/NAV, mandatory daily expense capture, or new navigation modules. Goals remain separate.
+
+## Chart selection
+| Financial question / data | Preferred visualization | Rule |
+|---|---|---|
+| Single current value | KPI | Show scope and amount |
+| Balance changes over time | Line | Chronological observations; distinguish estimates |
+| Accumulated wealth | Area or line | Subtle fill; zero baseline for area |
+| Compare categories | Horizontal bar | Common zero baseline; exact amounts |
+| Compare period flows | Vertical bar | Sum confirmed flows per period |
+| Parts of a total | Donut | Nonnegative additive parts; preferably 2–6; total and percentages |
+| Compare related series | Grouped bar | Common unit and scale; preferably 2–3 series |
+| Composition by period | Stacked bar | Mutually exclusive additive components |
+| Opening-to-closing bridge | Waterfall | All movements reconcile to closing |
+| Signed performance | Diverging bar | Common zero axis; explicit signs |
+| Actual versus target | Progress bar | Actual, target, percent; show overachievement |
+| Scheduled payment states | Segmented progress | Paid, overdue, upcoming reconcile to schedule |
+| Dated future events | Timeline or stacked bars | Expected versus actual clearly labeled |
+| Exact records and actions | Data grid | Search, sort, filters, appropriate CRUD |
+| Compact trend | Sparkline | Only with sufficient valid historical observations |
+
+Avoid 3D, radar, gauges, candlesticks, decorative sparklines and dual axes by default. Other chart types require a distinct business question and justification.
+
+## Financial integrity (mandatory)
+- Use shared financial services; equivalent metrics MUST reconcile across screens.
+- Balances are point-in-time stocks: use latest valid as-of value, never sum snapshots over time. Flows are period sums. Cumulative flows are running totals.
+- Zero is valid; missing, failed, estimated, stale and observed values are distinct. Do not fabricate history or interpolate missing observations as fact. Carry-forward values must be labeled estimated/stale when applicable.
+- Show invested capital and monetary P/L with simple return where relevant. P/L = current value + eligible receipts - contributed capital, with complete history and consistent scope. Return = P/L / contributed capital; unavailable for zero or unknown denominator. Include closed investments in lifetime performance, not current allocation. Savings-linked insurance requires appropriate premium-based treatment.
+- Since-onboarding P/L = current value + subsequent receipts - opening wealth - subsequent contributions. Later onboarding introduces tracked wealth, not gains. Internal reinvestment is not new external capital. Do not double count retained income or valuation changes.
+- Scheduled contributions and expected receipts do not affect actual balances. Deduplicate maturity and benefit events. Do not count insurance coverage as wealth. Separate protection premiums from invested capital.
+- Do not classify investment withdrawals as ordinary income or contributions as consumption expenses. Respect external funding and internal transfers. Do not aggregate currencies without valid conversion.
+- Do not calculate historical cash/wealth, plan completion or projections without adequate supporting data; show unavailable or partial coverage instead.
+
+## Presentation and interaction
+- Use existing theme tokens; no hardcoded new palette. Reserve gain/loss semantics for actual performance, not capital movements. Use signs, labels and accessible contrast in addition to color.
+- Use Indian currency formatting where applicable, consistent rounding and explicit units. Compact labels may use L/Cr; tooltips and grids should provide exact amounts. Label period, scope, valuation basis and projection status.
+- Use zero baselines for bars and filled areas; chronological axes and truthful time spacing. No misleading smoothing. Use accessible labels, keyboard interactions, text alternatives and touch-friendly tooltips.
+- Essential information visible without clicks. Prefer inline category expansion and master-detail historical charts; preserve context and existing drill-down functionality. Use local period selectors, not global date filters on Dashboard or Investments.
+- Use responsive 12-column grid: col-3 KPIs, col-4 compact analytics, col-6 major charts, col-8 complex operational widgets, col-12 detailed grids. Adjust spans to content and viewport; stack on narrow screens. SectionCard's optional `height` defaults to 480px with a fixed header and internal content scrolling; `height="auto"` preserves natural layout. The current rollout uses the default only for Investments workspace widgets. Existing consumers elsewhere explicitly use `auto`, and compact KPIs retain their own sizing. Avoid extending equal heights elsewhere without a workflow requirement, and avoid redundant widgets.
+- Preserve direct contribution/premium actions and grid CRUD; reuse existing forms. No automatic deductions. Show meaningful empty, loading and error states.
+
+## Module defaults
+| Module / widget | Visualization |
+|---|---|
+| Dashboard wealth, cash, investment value, P/L | KPIs |
+| Dashboard overall wealth progression | Line/area, only if reliable history |
+| Dashboard investment snapshot | Allocation + invested/value/P/L comparison |
+| Dashboard accounts | Compact list or bars |
+| Dashboard cash flow | Compact metrics or period bars; spending categories lower priority |
+| Dashboard goals / attention / recent transactions | Progress / actionable list / compact grid |
+| Investments portfolio growth | Value and funding baseline lines/area |
+| Investments asset performance | Donut + expandable category grid with monetary P/L |
+| Investments assets | Full-width CRUD grid |
+| Investments upcoming contributions | Segmented progress + actionable grid |
+| Investments insurance position | Coverage KPIs + premium distribution |
+| Investments capital deployment | Annual bars with monthly master-detail |
+| Investments wealth growth breakdown | Waterfall |
+| Investments maturity and benefit outlook | Annual stacked bars; contextual receipt action |
+| Investments valuation health | Compact actionable indicator |
+| Transactions | Period KPIs, optional grouped bars, records grid |
+| Goals (pending separate review) | Progress bars; historical lines; projections only after approval |
+
+## Acceptance checklist
+- [ ] Financial question and chart choice documented; no redundant widget.
+- [ ] Source, scope, time grain, units and aggregation verified against existing code.
+- [ ] Zero, missing, stale, estimated, expected and error states tested.
+- [ ] Closed loss, historical onboarding, internal reinvestment, withdrawal and benefit cases reconcile where relevant.
+- [ ] Actual versus planned amounts and currency treatment correct.
+- [ ] Labels, signs, tooltips, keyboard access and contrast verified.
+- [ ] Responsive layout and existing actions/drill-down verified.
+- [ ] Existing theme, components and services reused; no unnecessary model or dependency changes.
+- [ ] Tests executed only with explicit user authorization and results reported; otherwise disclose that tests were not run. Unresolved data gaps disclosed.

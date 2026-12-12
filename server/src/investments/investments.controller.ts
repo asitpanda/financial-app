@@ -30,7 +30,10 @@ export class InvestmentsController {
   }
 
   @Get('dashboard')
-  @ApiOperation({ summary: 'Get widget-level dashboard analytics for investments' })
+  @ApiOperation({
+    summary: 'Get widget-level dashboard analytics for investments',
+    description: 'Current widgets exclude closed holdings and future facts. The additive lifetimePerformance array groups recorded history by currency, with partial coverage and nullable currentValue/profitLoss/returnPercentage when evidence is unresolved; unresolvedInvestmentIds identifies affected holdings. Each group includes scope, historyQuality, investmentCount, closedInvestmentCount, totalContributed and totalReceived. widgets.kpis.upcomingMaturity sums recorded expected maturity benefits due today through day 90 and exposes recordedCount/unrecordedCount, not inferred valuations. widgets.contributionSchedule reports current-month scheduled occurrences for active recurring plans, reconciles confirmed recurring payments by due date, and excludes skipped/cancelled occurrences; it is not a lifetime outstanding-plan total. Period activity separates openingCapital, openingIncomeCredit and newBenefitReceipt; cumulativeReceived includes withdrawals and benefits, while cumulativeWithdrawn includes withdrawals only. Cash-flow quality is partial or unknown.',
+  })
   getDashboardAnalytics(@CurrentUserId() userId: number) {
     return this.investmentsService.getDashboardAnalytics(userId);
   }
@@ -63,7 +66,7 @@ export class InvestmentsController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete an investment' })
+  @ApiOperation({ summary: 'Delete an investment', description: 'Closed investments and investments with confirmed financial activity, including opening imports or future-dated confirmed events, cannot be deleted.' })
   remove(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number) {
     return this.investmentsService.remove(id, userId);
   }

@@ -62,6 +62,8 @@ Provider selection happens at module DI binding time, not inside services.
 - [Technical documentation index](docs/INDEX.md)
 - [Technical architecture](docs/ARCHITECTURE.md)
 - [Data model and schema guide](docs/DATA_MODEL_AND_SCHEMA.md)
+- [Data visualization standards](docs/DATA_VISUALIZATION_STANDARDS.md)
+- [Financial visualization skill](.github/skills/financial-visualization/SKILL.md)
 - [Technical diagrams](docs/reference/diagrams/)
 - [ER diagram](docs/reference/er-diagrams/INVESTMENT_ER_DIAGRAM.md)
 
@@ -70,6 +72,9 @@ Provider selection happens at module DI binding time, not inside services.
 - `investment_asset_taxonomy` is now user-owned (`userId` FK) and all read/write paths are tenant scoped.
 - Recurring investment scheduler model is part of canonical schema (`investment_contribution_plans` + recurring metadata in `investment_events`).
 - Baseline schema SQL and alter SQL are both updated in `server/prisma/sql/`.
+- Investment cash reporting separates gross contributions, actual receipts and observed valuations. Zero valuations are valid; expected benefits are not cash or wealth. See the [implemented behavior and limitations](docs/INDEX.md#investment-cash-activity).
+- Investment creation/update and contribution/withdrawal commands use an internal provider-selected financial workflow boundary. Database writes use serializable transactions; mock writes use staged, process-local stores. This does not synchronize data between providers.
+- Benefit-driven closures record nullable `closedAt` and `closingBenefitId` evidence. Existing databases require the [closure metadata upgrade](server/prisma/sql/add_investment_closure_metadata.sql); it has been prepared, not applied. See [deployment guidance](docs/DATA_MODEL_AND_SCHEMA.md#investment-closure-evidence).
 
 ## Project Structure
 
@@ -86,6 +91,7 @@ my-financial/
       auth/
       categories/
       financial-accounts/
+      financial-workflows/
       goals/
       transactions/
       investments/
@@ -136,7 +142,17 @@ Create client `.env`:
 REACT_APP_API_URL=http://localhost:5000
 ```
 
-### 3) Run server and client
+### 3) Prepare an existing database
+
+For `postgres` or `supabase`, apply the
+[closure metadata upgrade](server/prisma/sql/add_investment_closure_metadata.sql)
+once before running this schema-dependent server, if the columns are not already
+present. Review and authorize database changes separately; startup does not apply
+the script. It does not backfill old closure dates or correct historical financial
+records. Fresh databases initialized from the current baseline SQL already include
+the additions. Mock mode needs no database upgrade.
+
+### 4) Run server and client
 
 Server:
 

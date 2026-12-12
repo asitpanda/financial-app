@@ -30,6 +30,8 @@ export interface InvestmentDashboardKpis {
   upcomingMaturity: number;
   // Upcoming maturity/benefits within 90 days: INSURANCE_SAVINGS only
   upcomingMaturityFromInsuranceSavings: number;
+  upcomingMaturityRecordedCount?: number;
+  upcomingMaturityUnrecordedCount?: number;
   // Total insurance cover: both INSURANCE_SAVINGS and PROTECTION_EXPENSE
   insuranceCover: number;
   // Insurance cover from PROTECTION_EXPENSE products
@@ -59,6 +61,11 @@ export interface InvestmentSeriesPoint {
   return: number;
   investedBreakdown: Record<string, number>;
   returnBreakdown: Record<string, number>;
+}
+
+export interface InvestmentCapitalDeploymentPoint {
+  label: string;
+  invested: number;
 }
 
 export interface InvestmentValueSourceSummary {
@@ -125,7 +132,7 @@ export interface InvestmentUpcomingBenefitItem {
   accountingTreatment: AccountingTreatment;
   benefitType: string;
   benefitLabel: string;
-  amount: number;
+  amount: number | null;
   dueDate: string;
   daysUntil: number;
   status: string;
@@ -321,18 +328,6 @@ const getResolvedInvestmentRecord = (
 const getResolvedInvestmentRecords = (investments: Investment[]) =>
   investments.filter((investment) => !isClosedInvestment(investment)).map(getResolvedInvestmentRecord);
 
-const isWithinDays = (value: string | null | undefined, days: number) => {
-  if (!value) return false;
-
-  const parsed = dayjs(value).startOf('day');
-  const today = dayjs().startOf('day');
-
-  return (
-    parsed.isAfter(today.subtract(1, 'day')) &&
-    parsed.isBefore(today.add(days + 1, 'day'))
-  );
-};
-
 export const getInvestmentDashboardKpis = (
   investments: Investment[],
 ): InvestmentDashboardKpis => {
@@ -375,24 +370,16 @@ export const getInvestmentDashboardKpis = (
     0,
   );
 
-  // KPI 3: Upcoming maturity (INVESTMENT only, within 90 days)
-  const upcomingMaturity = investmentRecords
-    .filter(
-      (item) =>
-        item.investment.status === 'active' &&
-        isWithinDays(item.investment.maturityDate, 90),
-    )
-    .reduce((sum, item) => sum + item.currentValue, 0);
-
-  // KPI 3 Extended: Upcoming maturity from INSURANCE_SAVINGS (within 90 days)
-  const upcomingMaturityFromInsuranceSavings = investments
-    .filter(
-      (investment) =>
-        investment.status === 'active' &&
-        getAccountingTreatment(investment) === 'INSURANCE_SAVINGS' &&
-        isWithinDays(investment.maturityDate, 90),
-    )
-    .reduce((sum, investment) => sum + Number(investment.currentValue || 0), 0);
+  const maturityItems = [
+    ...getUpcomingMaturitiesAndBenefits(investments, '30d'),
+    ...getUpcomingMaturitiesAndBenefits(investments, '90d'),
+  ].filter((item) => item.benefitType === 'MATURITY' && item.daysUntil >= 0);
+  const upcomingMaturity = maturityItems
+    .filter((item) => item.accountingTreatment === 'INVESTMENT')
+    .reduce((sum, item) => sum + (item.amount ?? 0), 0);
+  const upcomingMaturityFromInsuranceSavings = maturityItems
+    .filter((item) => item.accountingTreatment === 'INSURANCE_SAVINGS')
+    .reduce((sum, item) => sum + (item.amount ?? 0), 0);
 
   // KPI 4: Insurance cover breakdown
   const insuranceCoverProtection = protectionExpenseRecords.reduce(
@@ -417,6 +404,8 @@ export const getInvestmentDashboardKpis = (
     totalCurrentValueFromInsuranceSavings,
     upcomingMaturity,
     upcomingMaturityFromInsuranceSavings,
+    upcomingMaturityRecordedCount: maturityItems.filter((item) => item.amount !== null).length,
+    upcomingMaturityUnrecordedCount: maturityItems.filter((item) => item.amount === null).length,
     insuranceCover,
     insuranceCoverProtection,
     insuranceCoverSavings,
@@ -983,7 +972,7 @@ export const getUpcomingMaturitiesAndBenefits = (
   const items: InvestmentUpcomingBenefitItem[] = [];
 
   investments.forEach((investment) => {
-    if (investment.status !== 'active') return;
+    if (investment.status !== 'active' && investment.status !== 'matured') return;
     const treatment = getAccountingTreatment(investment);
     if (treatment === 'PROTECTION_EXPENSE') return;
 
@@ -992,7 +981,6 @@ export const getUpcomingMaturitiesAndBenefits = (
     // 1. Explicit benefits array attached to product
     if (Array.isArray(investment.benefits)) {
       investment.benefits.forEach((benefit) => {
-        if (benefit.status === 'CANCELLED') return;
         const benefitDate = dayjs(benefit.benefitDate).startOf('day');
         if (!benefitDate.isValid()) return;
         if (benefit.benefitType === 'MATURITY') seenBenefitDates.add(benefitDate.format('YYYY-MM-DD'));
@@ -1000,12 +988,12 @@ export const getUpcomingMaturitiesAndBenefits = (
 
         const daysUntil = benefitDate.diff(today, 'day');
         // Non-overlapping exclusive bucket rules:
-        // 30 Days = 0..30
+        // 30 Days includes overdue expected benefits.
         // 90 Days = 31..90
         // 180 Days = 91..180
         const inBucket =
           bucket === '30d'
-            ? daysUntil >= 0 && daysUntil <= 30
+            ? daysUntil <= 30
             : bucket === '90d'
               ? daysUntil >= 31 && daysUntil <= 90
               : daysUntil >= 91 && daysUntil <= 180;
@@ -1055,7 +1043,7 @@ export const getUpcomingMaturitiesAndBenefits = (
             accountingTreatment: treatment,
             benefitType: 'MATURITY',
             benefitLabel: 'Maturity',
-            amount: Number(investment.currentValue ?? investment.totalInvested ?? 0),
+            amount: null,
             dueDate: investment.maturityDate,
             daysUntil,
             status: 'EXPECTED',
@@ -1099,7 +1087,7 @@ const getNextBenefitInfo = (investment: Investment) => {
       if (mat.isValid() && mat.isAfter(dayjs().subtract(1, 'day'))) {
         return {
           nextBenefitLabel: 'Maturity',
-          nextBenefitAmount: Number(investment.currentValue || investment.totalInvested || 0),
+          nextBenefitAmount: undefined,
           nextBenefitDate: investment.maturityDate,
         };
       }
@@ -1108,7 +1096,7 @@ const getNextBenefitInfo = (investment: Investment) => {
   }
 
   const upcomingBenefits = investment.benefits
-    .filter((b) => b.status !== 'CANCELLED' && dayjs(b.benefitDate).isValid())
+    .filter((b) => b.status === 'EXPECTED' && dayjs(b.benefitDate).isValid())
     .sort((a, b) => dayjs(a.benefitDate).valueOf() - dayjs(b.benefitDate).valueOf());
 
   const next = upcomingBenefits[0];

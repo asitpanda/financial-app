@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Paper, Typography } from '@mui/material';
+import CardInfoButton from './CardInfoButton';
 
 interface KpiCardProps {
   title: string;
@@ -7,6 +8,8 @@ interface KpiCardProps {
   delta?: string;
   deltaTone?: 'positive' | 'negative' | 'neutral';
   icon?: React.ReactNode;
+  leadingIcon?: React.ReactNode;
+  info?: string;
   onClick?: () => void;
 }
 
@@ -16,7 +19,7 @@ const deltaColorByTone = {
   neutral: 'text.secondary',
 } as const;
 
-export default function KpiCard({ title, value, delta, deltaTone = 'neutral', icon, onClick }: KpiCardProps) {
+export default function KpiCard({ title, value, delta, deltaTone = 'neutral', icon, leadingIcon, info, onClick }: KpiCardProps) {
   return (
     <Paper
       variant="outlined"
@@ -37,10 +40,31 @@ export default function KpiCard({ title, value, delta, deltaTone = 'neutral', ic
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
-        <Box>
-          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-            {title}
-          </Typography>
+        {leadingIcon ? (
+          <Box
+            aria-hidden="true"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 48,
+              height: 48,
+              flexShrink: 0,
+              borderRadius: '50%',
+              bgcolor: 'action.hover',
+              color: 'primary.main',
+            }}
+          >
+            {leadingIcon}
+          </Box>
+        ) : null}
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+              {title}
+            </Typography>
+            {info ? <CardInfoButton label={title} description={info} /> : null}
+          </Box>
           <Typography variant="h6" sx={{ mt: 0.75, fontWeight: 700 }}>
             {value}
           </Typography>

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { HistoricalImportMode, InvestmentEventStatus, InvestmentEventType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import type { InvestmentContributionPlanRecord } from '../investment-contribution-plan.types';
@@ -14,6 +14,7 @@ import {
 import type { IContributionPlanDataSourcePort } from './contribution-plan.datasource.port';
 import { parseOptionalDateInput, parseRequiredDateInput } from '../../common/utils/date-input';
 import { syncInvestmentDerivedValues } from '../../investments/repositories/investment-valuation';
+import { RecurringScheduleCalculator } from '../recurring-schedule-calculator.service';
 
 const normalizeNullableNumber = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? null : Number(value);
@@ -87,6 +88,43 @@ export class ContributionPlanPrismaRepository
   implements IContributionPlanDataSourcePort
 {
   constructor(private prisma: PrismaService) {}
+
+  private readonly scheduleCalculator = new RecurringScheduleCalculator();
+
+  async advanceNextDueDate(id: string, transaction?: Prisma.TransactionClient): Promise<InvestmentContributionPlanRecord | null> {
+    const advance = async (tx: Prisma.TransactionClient) => {
+      const plan = await tx.investmentContributionPlan.findUnique({ where: { id: Number(id) } });
+      if (!plan) return null;
+      if (plan.status.toLowerCase() !== 'active') {
+        throw new BadRequestException('Paused recurring plans cannot advance due dates');
+      }
+      if (!plan.nextDueDate) return mapPlanOutput(plan);
+      const nextDueDate = await this.nextUnsettledDueDate(tx, plan, plan.nextDueDate);
+      return mapPlanOutput(await tx.investmentContributionPlan.update({
+        where: { id: plan.id }, data: { nextDueDate },
+      }));
+    };
+    return transaction ? advance(transaction) : this.prisma.$transaction(advance, { isolationLevel: 'Serializable' });
+  }
+
+  private async nextUnsettledDueDate(
+    tx: Prisma.TransactionClient,
+    plan: { id: number; anchorDate: Date; cadenceUnit: string; cadenceInterval: number; endDate: Date | null },
+    after: Date,
+  ) {
+    const settled = await tx.investmentEvent.findMany({
+      where: {
+        recurringPlanId: plan.id, dueDate: { not: null },
+        status: { in: ['CONFIRMED', 'SKIPPED'] },
+        eventType: { in: ['CONTRIBUTION', 'PREMIUM'] },
+      },
+      select: { dueDate: true },
+    });
+    return this.scheduleCalculator.firstUnsettledDueDate({
+      ...plan,
+      referenceDate: new Date(after.getTime() + 24 * 60 * 60 * 1000),
+    }, settled.flatMap((event) => event.dueDate ? [event.dueDate] : []));
+  }
 
   async create(data: ContributionPlanWriteInput): Promise<InvestmentContributionPlanRecord> {
     const createData: Prisma.InvestmentContributionPlanUncheckedCreateInput = {
@@ -374,6 +412,9 @@ export class ContributionPlanPrismaRepository
       }
 
       const notes = data.notes?.trim() || 'Skipped scheduled contribution';
+      if (!plan.nextDueDate || plan.nextDueDate.getTime() !== dueDate.getTime()) {
+        throw new BadRequestException('The due contribution changed. Refresh before skipping it.');
+      }
 
       const skippedEvent = existingEvent
         ? await tx.investmentEvent.update({
@@ -402,7 +443,7 @@ export class ContributionPlanPrismaRepository
       const updatedPlan = await tx.investmentContributionPlan.update({
         where: { id: planIdNum },
         data: {
-          nextDueDate: parseOptionalDateInput(data.nextDueDate, 'nextDueDate'),
+          nextDueDate: await this.nextUnsettledDueDate(tx, plan, dueDate),
         },
       });
 
@@ -410,7 +451,7 @@ export class ContributionPlanPrismaRepository
         plan: mapPlanOutput(updatedPlan),
         skippedEvent: mapEventOutput(skippedEvent),
       };
-    });
+    }, { isolationLevel: 'Serializable' });
   }
 
   async generateDueRecurringInvestmentEvents(data: {
@@ -484,7 +525,6 @@ export class ContributionPlanPrismaRepository
       await this.prisma.investmentContributionPlan.update({
         where: { id: plan.id },
         data: {
-          nextDueDate,
           lastGeneratedDueDate,
         },
       });
@@ -492,7 +532,7 @@ export class ContributionPlanPrismaRepository
       generatedEvents += generatedForPlan;
       const durationMs = Date.now() - startedAt;
       console.log(
-        `[RecurringScheduler] planId=${plan.id} generated=${generatedForPlan} nextDueDate=${nextDueDate ? nextDueDate.toISOString() : 'null'} durationMs=${durationMs}`,
+        `[RecurringScheduler] planId=${plan.id} generated=${generatedForPlan} nextDueDate=${plan.nextDueDate ? plan.nextDueDate.toISOString() : 'null'} durationMs=${durationMs}`,
       );
     }
 

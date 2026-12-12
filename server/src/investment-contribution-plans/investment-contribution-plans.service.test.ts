@@ -105,6 +105,38 @@ describe('InvestmentContributionPlansService', () => {
     });
   });
 
+  describe('findScheduledOccurrencesByInvestmentIds', () => {
+    it('starts at the next unpaid date rather than recreating settled dates in the reporting month', async () => {
+      const startDate = new Date('2026-12-01T00:00:00.000Z');
+      const cutoffDate = new Date('2027-01-31T00:00:00.000Z');
+      const nextDueDate = new Date('2027-01-15T00:00:00.000Z');
+      repository.findAllByInvestmentIds.mockResolvedValue([plan({ nextDueDate })]);
+      scheduleCalculator.calculateDueDates.mockReturnValue([nextDueDate]);
+
+      await expect(service.findScheduledOccurrencesByInvestmentIds([11], startDate, cutoffDate))
+        .resolves.toEqual([{ investmentId: 11, planId: 7, dueDate: '2027-01-15', amount: 100 }]);
+      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledWith(expect.objectContaining({
+        startDate: nextDueDate,
+        cutoffDate,
+      }));
+    });
+
+    it('retains earlier unpaid dates for arrears and excludes paused plans', async () => {
+      const nextDueDate = new Date('2026-11-15T00:00:00.000Z');
+      repository.findAllByInvestmentIds.mockResolvedValue([
+        plan({ nextDueDate }),
+        plan({ id: 8, status: 'paused' }),
+      ]);
+      scheduleCalculator.calculateDueDates.mockReturnValue([nextDueDate]);
+
+      await expect(service.findScheduledOccurrencesByInvestmentIds(
+        [11], new Date('2026-12-01T00:00:00.000Z'), new Date('2027-01-31T00:00:00.000Z'),
+      )).resolves.toEqual([{ investmentId: 11, planId: 7, dueDate: '2026-11-15', amount: 100 }]);
+      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledTimes(1);
+      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledWith(expect.objectContaining({ startDate: nextDueDate }));
+    });
+  });
+
   describe('findAllActiveByUser', () => {
     it('returns only the repository result for the requested user', async () => {
       const plans = [plan()];

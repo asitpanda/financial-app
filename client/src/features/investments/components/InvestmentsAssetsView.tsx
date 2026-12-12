@@ -153,7 +153,7 @@ export default function InvestmentsAssetsView({
 
       <SectionCard
         title={title}
-        subtitle={subtitle}
+        info={subtitle}
         action={action}
         empty={filteredInvestments.length === 0}
         emptyState={

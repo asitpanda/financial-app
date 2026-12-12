@@ -17,7 +17,7 @@ export default function DashboardTopCategoriesSection({
   const formatCurrency = useCurrencyFormatter();
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Top Spending Categories"
       action={
         <button

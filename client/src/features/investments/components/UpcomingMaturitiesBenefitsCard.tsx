@@ -44,9 +44,9 @@ const BUCKET_CONFIG: Record<
 > = {
   "30d": {
     label: "30 Days",
-    rangeLabel: "0-30 Days",
-    rangeDescription: "Due from today through day 30",
-    emptyDescription: "No maturities or benefits due in the next 30 days.",
+    rangeLabel: "Overdue & 0-30 Days",
+    rangeDescription: "Overdue expected benefits and items due through day 30",
+    emptyDescription: "No overdue expected benefits or maturities or benefits due in the next 30 days.",
   },
   "90d": {
     label: "90 Days",
@@ -86,7 +86,9 @@ const groupItemsByTime = (items: InvestmentUpcomingBenefitItem[]) => {
 
   items.forEach((item) => {
     let group = "Later";
-    if (item.daysUntil <= 1) {
+    if (item.daysUntil < 0) {
+      group = "Overdue";
+    } else if (item.daysUntil <= 1) {
       group = "Today & Tomorrow";
     } else if (item.daysUntil <= 7) {
       group = "This Week";
@@ -119,7 +121,11 @@ export default function UpcomingMaturitiesBenefitsCard({
   const stats = useMemo(() => {
     return bucketItems.reduce(
       (acc, item) => {
-        const amount = Number(item.amount || 0);
+        if (item.amount === null) {
+          acc.unrecordedCount += 1;
+          return acc;
+        }
+        const amount = item.amount;
         acc.total += amount;
         if (item.benefitType === "MATURITY") {
           acc.maturityAmount += amount;
@@ -128,7 +134,7 @@ export default function UpcomingMaturitiesBenefitsCard({
         }
         return acc;
       },
-      { total: 0, maturityAmount: 0, benefitAmount: 0 },
+      { total: 0, maturityAmount: 0, benefitAmount: 0, unrecordedCount: 0 },
     );
   }, [bucketItems]);
 
@@ -137,8 +143,8 @@ export default function UpcomingMaturitiesBenefitsCard({
 
   return (
     <SectionCard
-      title="Upcoming Maturities & Benefits"
-      subtitle={`${currentConfig.rangeDescription}.`}
+      title="Maturity & Benefit Outlook"
+      info={`${currentConfig.rangeDescription}. Recorded expected receipts and maturity reminders; amounts are not inferred.`}
       sx={sx}
       contentSx={contentSx}
       action={
@@ -194,17 +200,25 @@ export default function UpcomingMaturitiesBenefitsCard({
         >
           <Box>
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: "block" }}>
-              {bucketItems.length} {bucketItems.length === 1 ? "Event" : "Events"} Scheduled
+              {bucketItems.length} {bucketItems.length === 1 ? "Event" : "Events"} Due
             </Typography>
             <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
-              {formatCurrency(stats.total)}
+              {stats.unrecordedCount === bucketItems.length
+                ? "Amount not recorded"
+                : formatCurrency(stats.total)}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              Recorded expected amount
+              {stats.unrecordedCount > 0
+                ? `; ${stats.unrecordedCount} ${stats.unrecordedCount === 1 ? "event amount" : "event amounts"} not recorded`
+                : ""}
             </Typography>
           </Box>
           <Stack direction="row" spacing={2} sx={{ textAlign: "right" }}>
             {stats.maturityAmount > 0 && (
               <Box>
                 <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Principal
+                  Maturity
                 </Typography>
                 <Typography variant="body2" sx={{ fontWeight: 700, color: "primary.main" }}>
                   {formatCurrency(stats.maturityAmount)}
@@ -313,7 +327,7 @@ export default function UpcomingMaturitiesBenefitsCard({
                                 {item.productName}
                               </Typography>
                               {isUrgent && (
-                                <Tooltip title="Due very soon">
+                                <Tooltip title={item.daysUntil < 0 ? "Overdue" : "Due very soon"}>
                                   <Box sx={{ color: "warning.main", display: "flex" }}>
                                     <Icon path={mdiAlertCircleOutline} size={0.6} />
                                   </Box>
@@ -356,7 +370,9 @@ export default function UpcomingMaturitiesBenefitsCard({
                               color: isMaturity ? "primary.main" : "text.primary",
                             }}
                           >
-                            {formatCurrency(item.amount)}
+                            {item.amount === null
+                              ? "Amount not recorded"
+                              : formatCurrency(item.amount)}
                           </Typography>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, justifyContent: "flex-end" }}>
                             {isUrgent && <Icon path={mdiClockFast} size={0.5} color="var(--mui-palette-warning-main)" />}
@@ -367,7 +383,9 @@ export default function UpcomingMaturitiesBenefitsCard({
                                 color: isUrgent ? "warning.main" : "text.secondary",
                               }}
                             >
-                              {item.daysUntil === 0
+                              {item.daysUntil < 0
+                                ? `${Math.abs(item.daysUntil)} ${item.daysUntil === -1 ? "day" : "days"} overdue`
+                                : item.daysUntil === 0
                                 ? "Today"
                                 : item.daysUntil === 1
                                   ? "Tomorrow"

@@ -40,7 +40,7 @@ export default function DashboardInvestmentsSection({
   );
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Investments Snapshot"
       action={
         <button

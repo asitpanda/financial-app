@@ -44,7 +44,7 @@ export default function DashboardQuickActionsSection({
   };
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Quick Actions"
       className="xl:col-start-5 shadow-[0_16px_40px_rgba(15,23,42,0.06)]"
     >

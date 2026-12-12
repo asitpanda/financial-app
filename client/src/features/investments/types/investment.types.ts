@@ -141,6 +141,8 @@ export interface InvestmentBase {
 	gainLossPercentage?: number | null;
 	startDate?: string | null;
 	status: InvestmentStatus;
+	closedAt?: string | null;
+	closingBenefitId?: number | null;
 	accountingTreatment?: AccountingTreatment | null;
 	accountingTreatmentOverride?: AccountingTreatment | null;
 	maturityDate?: string | null;
@@ -187,8 +189,8 @@ export interface InvestmentDetailShell extends InvestmentSummary {
 	snapshotCount?: number;
 	latestSnapshot?: InvestmentLatestSnapshot | null;
 	realizedAmount?: number;
-	realizedProfitLoss?: number;
-	realizedProfitLossPercentage?: number;
+	realizedProfitLoss?: number | null;
+	realizedProfitLossPercentage?: number | null;
 }
 
 export interface InvestmentPerformancePayload {
@@ -278,6 +280,36 @@ export interface InvestmentDashboardAnalyticsResponse {
 	analytics: InvestmentDashboardAnalyticsPayload;
 }
 
+export interface InvestmentContributionScheduleProgress {
+	month: string;
+	scheduled: number;
+	paid: number | null;
+	balance: number | null;
+	overpaid: number | null;
+	quality: "complete" | "incomplete";
+	arrears: number | null;
+	overdue: number | null;
+	upcoming: number | null;
+	cashNeeded: number | null;
+	nextMonth: string;
+	nextMonthCashNeeded: number | null;
+	pendingPayments?: Array<{
+		investmentId: string | number;
+		planId: string | number;
+		dueDate: string;
+		amount: number;
+	}>;
+	nextMonthPayments?: InvestmentContributionScheduleProgress["pendingPayments"];
+	currentPayments?: Array<{
+		investmentId: string | number;
+		planId: string | number;
+		dueDate: string;
+		amount: number;
+		paidAmount: number | null;
+		remainingAmount: number | null;
+	}>;
+}
+
 export interface InvestmentDashboardPeriod {
 	key: string;
 	label: string;
@@ -288,8 +320,11 @@ export interface InvestmentDashboardPeriod {
 export interface InvestmentDashboardPoint {
 	period: InvestmentDashboardPeriod;
 	activity: {
+		openingCapital?: number;
+		openingIncomeCredit?: number;
 		newContribution: number;
 		newWithdrawal: number;
+		newBenefitReceipt?: number;
 		newPremium: number;
 		newIncomeCredit: number;
 		netCashFlow: number;
@@ -297,6 +332,7 @@ export interface InvestmentDashboardPoint {
 	state: {
 		cumulativeInvested: number;
 		cumulativeWithdrawn: number;
+		cumulativeReceived?: number;
 		portfolioValue: number;
 		returnAmount: number;
 	};
@@ -309,6 +345,19 @@ export interface InvestmentDashboardPoint {
 }
 
 export interface InvestmentDashboardWidgetResponse {
+	lifetimePerformance?: Array<{
+		currency: string;
+		scope: "recorded_history";
+		historyQuality: "partial";
+		investmentCount: number;
+		closedInvestmentCount: number;
+		totalContributed: number;
+		totalReceived: number;
+		currentValue: number | null;
+		profitLoss: number | null;
+		returnPercentage: number | null;
+		unresolvedInvestmentIds: number[];
+	}>;
 	responseContext: {
 		generatedAt: string;
 		calculationVersion: string;
@@ -323,7 +372,7 @@ export interface InvestmentDashboardWidgetResponse {
 		kpis: {
 			totalContributions: { value: number; investments: number; insuranceSavings: number };
 			currentPortfolioValue: { value: number; investments: number; insuranceSavings: number; returnAmount: number; returnPercentage: number };
-			upcomingMaturity: { value: number; investments: number; insuranceSavings: number };
+			upcomingMaturity: { value: number; investments: number; insuranceSavings: number; recordedCount?: number; unrecordedCount?: number };
 			insuranceCover: { value: number; protection: number; savingsLinked: number };
 			insurancePremiumsPaid: { value: number; savingsLinked: number; protection: number };
 		};
@@ -333,6 +382,7 @@ export interface InvestmentDashboardWidgetResponse {
 		assetTypePerformance: { rows: InvestmentDashboardCategoryPerformanceRow[] };
 		assets: InvestmentSummary[];
 		insurancePosition: { cover: number; premiumsPaid: number };
+		contributionSchedule: InvestmentContributionScheduleProgress;
 		allocationMix: { rows: InvestmentDashboardCategoryPerformanceRow[] };
 		upcomingMaturities: InvestmentSummary[];
 		upcomingContributions: InvestmentSummary[];

@@ -21,6 +21,13 @@ export type InvestmentContributionPlanRecord = {
   updatedAt: Date;
 };
 
+export type ScheduledContributionOccurrence = {
+  planId: number;
+  investmentId: number;
+  dueDate: string;
+  amount: number;
+};
+
 export type ContributionPlanWriteInput = Omit<
   CreateInvestmentContributionPlanDto,
   'anchorDate' | 'lastGeneratedDueDate' | 'nextDueDate' | 'endDate'

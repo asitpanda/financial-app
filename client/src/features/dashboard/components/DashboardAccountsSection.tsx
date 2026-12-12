@@ -19,7 +19,7 @@ export default function DashboardAccountsSection({
   const formatCurrency = useCurrencyFormatter();
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Account Overview"
       action={
         <button

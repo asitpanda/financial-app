@@ -30,6 +30,11 @@ export class InvestmentEventsService {
     return this.repository.findAll(userId);
   }
 
+  async createFinancialActivity(data: CreateInvestmentEventDto, transaction?: Prisma.TransactionClient) {
+    this.assertIncomeCreditIsInvestmentOnly(data);
+    return this.repository.create(data, transaction);
+  }
+
   async findAllByInvestment(investmentId: string, userId?: number) {
     if (userId !== undefined) {
       await this.assertOwnedInvestment(investmentId, userId);
@@ -54,13 +59,12 @@ export class InvestmentEventsService {
     if (!existingEvent) return null;
 
     if (
-      existingEvent.linkedTransactionId != null ||
       updateInvestmentEventDto.linkedTransactionId != null ||
       existingEvent.linkedBenefitId != null ||
       updateInvestmentEventDto.linkedBenefitId != null
     ) {
       throw new BadRequestException(
-        'Benefit activity and transaction-linked events cannot be changed here.',
+        'Benefit activity and activity links cannot be changed here.',
       );
     }
 
@@ -75,14 +79,12 @@ export class InvestmentEventsService {
     if (updateInvestmentEventDto.amount !== undefined && (!Number.isFinite(updateInvestmentEventDto.amount) || updateInvestmentEventDto.amount <= 0)) {
       throw new BadRequestException('Activity amount must be positive.');
     }
-
     if (
-      existingEvent.recurringPlanId != null &&
-      (existingEvent.eventType === InvestmentEventType.CONTRIBUTION || existingEvent.eventType === InvestmentEventType.PREMIUM) &&
-      ((updateInvestmentEventDto.amount !== undefined && Number(updateInvestmentEventDto.amount) !== Number(existingEvent.amount)) ||
-        (updateInvestmentEventDto.netAmount !== undefined && Number(updateInvestmentEventDto.netAmount) !== Number(existingEvent.netAmount ?? existingEvent.amount)))
+      existingEvent.linkedTransactionId != null &&
+      updateInvestmentEventDto.netAmount !== undefined &&
+      updateInvestmentEventDto.netAmount !== Number(updateInvestmentEventDto.amount ?? existingEvent.amount)
     ) {
-      throw new BadRequestException('Recurring contribution amounts can only be changed from investment edit.');
+      throw new BadRequestException('Linked cash activity must have matching amount and net amount.');
     }
 
     if (userId !== undefined) {
@@ -116,12 +118,15 @@ export class InvestmentEventsService {
         'Benefit activity cannot be deleted independently.',
       );
     }
-    if (existingEvent.linkedTransactionId != null) {
+    if (existingEvent.recurringPlanId != null && (
+      existingEvent.status !== 'CONFIRMED' || !existingEvent.dueDate ||
+      (existingEvent.eventType !== InvestmentEventType.CONTRIBUTION &&
+        existingEvent.eventType !== InvestmentEventType.PREMIUM)
+    )) {
       throw new BadRequestException(
-        'Transaction-linked activity cannot be deleted independently.',
+        'Only confirmed scheduled contributions or premiums with a due date can be deleted and reopened.',
       );
     }
-
     this.assertEditableActivity(existingEvent.eventType);
 
     if (userId !== undefined) {

@@ -1371,7 +1371,7 @@ export function InvestmentViewDrawer({
 
     return (
       <Stack spacing={2} sx={{ pb: 0.5 }}>
-        <SectionCard
+        <SectionCard height="auto"
           title="At a glance"
           action={
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -1513,7 +1513,7 @@ export function InvestmentViewDrawer({
           </Box>
         </SectionCard>
 
-        <SectionCard
+        <SectionCard height="auto"
           title={
             <Box
               sx={{ display: "inline-flex", alignItems: "center", gap: 0.8 }}
@@ -1625,7 +1625,7 @@ export function InvestmentViewDrawer({
             gap: 2,
           }}
         >
-          <SectionCard
+          <SectionCard height="auto"
             title={
               <Box
                 sx={{ display: "inline-flex", alignItems: "center", gap: 0.8 }}
@@ -1790,7 +1790,7 @@ export function InvestmentViewDrawer({
             )}
           </SectionCard>
 
-          <SectionCard
+          <SectionCard height="auto"
             title={
               <Box
                 sx={{ display: "inline-flex", alignItems: "center", gap: 0.8 }}
@@ -1960,7 +1960,7 @@ export function InvestmentViewDrawer({
     return (
       <Stack spacing={0} sx={{ height: "100%", minHeight: 0 }}>
         {investment?.activeContributionPlan ? (
-          <SectionCard
+          <SectionCard height="auto"
             title={
               <Box
                 sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}
@@ -2342,7 +2342,7 @@ export function InvestmentViewDrawer({
 
     return (
       <Stack spacing={1.5} sx={{ height: "100%", minHeight: 0, pb: 0.5 }}>
-        <SectionCard
+        <SectionCard height="auto"
           title={
             <Typography
               component="span"
@@ -2437,7 +2437,7 @@ export function InvestmentViewDrawer({
           </Box>
         </SectionCard>
 
-        <SectionCard
+        <SectionCard height="auto"
           title={
             <Box
               sx={{
@@ -2897,7 +2897,7 @@ export function InvestmentViewDrawer({
 
   const renderDetailsTab = () => (
     <Stack spacing={1.5} sx={{ pb: 0.5 }}>
-      <SectionCard
+      <SectionCard height="auto"
         title={
           <Typography
             component="span"
@@ -2985,7 +2985,7 @@ export function InvestmentViewDrawer({
         </Box>
       </SectionCard>
 
-      <SectionCard
+      <SectionCard height="auto"
         title={
           <Typography
             component="span"

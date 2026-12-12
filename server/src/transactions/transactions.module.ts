@@ -10,9 +10,11 @@ import { InvestmentsModule } from '../investments/investments.module';
 import { CategoriesModule } from '../categories/categories.module';
 import { FinancialAccountsModule } from '../financial-accounts/financial-accounts.module';
 import { createProviderBackedBinding } from '../database/db-provider';
+import { FinancialWorkflowsModule } from '../financial-workflows/financial-workflows.module';
 
 @Module({
   imports: [
+    FinancialWorkflowsModule,
     InvestmentEventsModule,
     InvestmentContributionPlansModule,
     InvestmentsModule,

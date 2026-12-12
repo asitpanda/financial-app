@@ -4,7 +4,7 @@ import {
   InvestmentEventStatus,
   InvestmentEventType,
 } from '@prisma/client';
-import type { Prisma, TransactionType } from '@prisma/client';
+import type { TransactionType } from '@prisma/client';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { RecordContributionDto } from './dto/record-contribution.dto';
@@ -14,9 +14,9 @@ import { InvestmentContributionPlansService } from '../investment-contribution-p
 import { TransactionRepository } from './repositories/transaction.repository';
 import { InvestmentRepository } from '../investments/repositories/investment.repository';
 import { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
-import { PrismaService } from '../database/prisma.service';
+import { FinancialWorkflowRepository } from '../financial-workflows/financial-workflow.repository';
+import type { FinancialWorkflowSession } from '../financial-workflows/financial-workflow.port';
 import { buildPage } from '../common/listing/listing.utils';
-import { resolveGoalTransactionDelta } from '../goals/goal-progress';
 import type {
   TransactionListQuery,
   TransactionListRow,
@@ -31,7 +31,7 @@ export class TransactionsService {
     private readonly contributionPlansService: InvestmentContributionPlansService,
     private readonly investmentRepository: InvestmentRepository,
     private readonly financialAccountsService: FinancialAccountsService,
-    private readonly prisma: PrismaService,
+    private readonly workflows: FinancialWorkflowRepository,
   ) {}
 
   async findAll(userId: number) {
@@ -190,7 +190,7 @@ export class TransactionsService {
   }
 
   async recordContribution(recordContributionDto: RecordContributionDto, userId: number) {
-    return this.prisma.$transaction(async (transactionClient) => {
+    return this.workflows.run(async (transactionClient) => {
       if (recordContributionDto.existingTransactionId != null) {
         return this.attachExistingTransaction(recordContributionDto, userId, transactionClient);
       }
@@ -207,9 +207,7 @@ export class TransactionsService {
       const contributionPlanId = await this.resolveContributionPlanId(recordContributionDto, userId);
       const contributionPlan = contributionPlanId == null
         ? null
-        : await transactionClient.investmentContributionPlan.findFirst({
-          where: { id: contributionPlanId, investmentId: investment.id, status: 'active' },
-        });
+        : await transactionClient.findPlan(contributionPlanId, investment.id, 'active');
       if (contributionPlanId != null && !contributionPlan) {
         throw new BadRequestException('The contribution plan is no longer active. Refresh and try again.');
       }
@@ -234,7 +232,7 @@ export class TransactionsService {
 
       await this.validateSourceAccountBalance(transactionDto, userId);
 
-      const transaction = await this.repository.create(transactionDto, userId, transactionClient);
+      const transaction = await this.repository.create(transactionDto, userId, transactionClient.databaseTransaction);
 
       // 2. Create InvestmentEvent
       const investmentEventDto = {
@@ -258,12 +256,12 @@ export class TransactionsService {
         meta: { linkedTransactionId: transaction.id, ...(recordContributionDto.requestId ? { requestId: recordContributionDto.requestId } : {}) },
       };
 
-      const investmentEvent = await this.investmentEventsService.create(investmentEventDto, userId, transactionClient);
+      const investmentEvent = await this.investmentEventsService.createFinancialActivity(investmentEventDto, transactionClient.databaseTransaction);
 
       // 3. Advance recurring plan's next due date only when a plan was resolved.
       // InvestmentEvent creation synchronizes the principal total.
       if (contributionPlanId != null) {
-        await this.contributionPlansService.advanceNextDueDate(contributionPlanId, transactionClient);
+        await this.contributionPlansService.advanceNextDueDate(contributionPlanId, transactionClient.databaseTransaction);
       }
 
       return {
@@ -271,11 +269,11 @@ export class TransactionsService {
         investmentEvent,
         message: 'Contribution recorded successfully',
       };
-    }, { isolationLevel: 'Serializable' });
+    });
   }
 
   async recordWithdrawal(recordWithdrawalDto: RecordWithdrawalDto, userId: number) {
-    return this.prisma.$transaction(async (transactionClient) => {
+    return this.workflows.run(async (transactionClient) => {
       const replay = await this.findRecordedActivity(recordWithdrawalDto, userId, transactionClient, true);
       if (replay) return replay;
       const investment = await this.assertOpenInvestment(recordWithdrawalDto.investmentId, userId, transactionClient);
@@ -284,17 +282,9 @@ export class TransactionsService {
       }
       await this.assertMatchingAccountCurrency(investment.accountId, investment.currency, userId, transactionClient);
       const amount = Number(recordWithdrawalDto.amount);
-      const totalInvested = Number(investment.totalInvested || 0);
-
-      if (amount > totalInvested) {
-        throw new BadRequestException(
-          `Withdrawal exceeds invested principal. Available: ${totalInvested.toFixed(2)}, requested: ${amount.toFixed(2)}.`,
-        );
-      }
-
       const transaction = await this.repository.create(
         {
-          type: 'INCOME',
+          type: 'INVESTMENT',
           categoryId: null,
           categoryLabelSnapshot: null,
           goalId: null,
@@ -305,10 +295,10 @@ export class TransactionsService {
           notes: recordWithdrawalDto.notes || `Withdrawal from investment ${recordWithdrawalDto.investmentId}`,
         },
         userId,
-        transactionClient,
+        transactionClient.databaseTransaction,
       );
 
-      const investmentEvent = await this.investmentEventsService.create(
+      const investmentEvent = await this.investmentEventsService.createFinancialActivity(
         {
           investmentId: recordWithdrawalDto.investmentId,
           linkedTransactionId: String(transaction.id),
@@ -323,26 +313,23 @@ export class TransactionsService {
           notes: `Linked to transaction ${transaction.id}`,
           meta: { linkedTransactionId: transaction.id, ...(recordWithdrawalDto.requestId ? { requestId: recordWithdrawalDto.requestId } : {}) },
         },
-        userId,
-        transactionClient,
+        transactionClient.databaseTransaction,
       );
 
       return { transaction, investmentEvent, message: 'Withdrawal recorded successfully' };
-    }, { isolationLevel: 'Serializable' });
+    });
   }
 
   private async attachExistingTransaction(
     recordContributionDto: RecordContributionDto,
     userId: number,
-    transactionClient: Prisma.TransactionClient,
+    transactionClient: FinancialWorkflowSession,
   ) {
     const investment = await this.assertOpenInvestment(recordContributionDto.investmentId, userId, transactionClient);
     if (investment.accountId == null) {
       throw new BadRequestException('Investment must have a linked funding account before recording a contribution.');
     }
-    const transaction = await transactionClient.transaction.findFirst({
-      where: { id: Number(recordContributionDto.existingTransactionId), userId },
-    });
+    const transaction = await transactionClient.findTransaction(Number(recordContributionDto.existingTransactionId), userId);
     if (!transaction) {
       throw new BadRequestException('The selected transaction does not exist.');
     }
@@ -352,9 +339,7 @@ export class TransactionsService {
     ) {
       throw new BadRequestException("The transaction must be paid from the investment's linked account.");
     }
-    const linkedEvent = await transactionClient.investmentEvent.findFirst({
-      where: { linkedTransactionId: transaction.id },
-    });
+    const linkedEvent = await transactionClient.findLinkedEvent(transaction.id);
     if (linkedEvent) {
       throw new ConflictException('This transaction is already linked to investment activity.');
     }
@@ -368,11 +353,7 @@ export class TransactionsService {
         throw new BadRequestException('Expense transactions cannot count toward a savings goal.');
       }
       goalId = await this.resolveContributionGoalId(recordContributionDto.goalId, userId, transactionClient);
-      await transactionClient.transaction.update({ where: { id: transaction.id }, data: { goalId } });
-      await transactionClient.goal.update({
-        where: { id: Number(goalId) },
-        data: { currentAmount: { increment: resolveGoalTransactionDelta(transaction, 'SAVINGS') } },
-      });
+      await transactionClient.assignTransactionGoal(transaction, goalId);
     }
 
     const hasExplicitPlan = String(recordContributionDto.contributionPlanId ?? '').trim() !== '';
@@ -381,9 +362,7 @@ export class TransactionsService {
       : null;
     const contributionPlan = contributionPlanId == null
       ? null
-      : await transactionClient.investmentContributionPlan.findFirst({
-        where: { id: contributionPlanId, investmentId: investment.id, status: 'active' },
-      });
+      : await transactionClient.findPlan(contributionPlanId, investment.id, 'active');
     if (contributionPlanId != null && !contributionPlan) {
       throw new BadRequestException('The contribution plan is no longer active. Refresh and try again.');
     }
@@ -391,7 +370,7 @@ export class TransactionsService {
       throw new BadRequestException('The transaction amount does not match the recurring plan amount.');
     }
 
-    const investmentEvent = await this.investmentEventsService.create(
+    const investmentEvent = await this.investmentEventsService.createFinancialActivity(
       {
         investmentId: String(recordContributionDto.investmentId),
         linkedTransactionId: String(transaction.id),
@@ -412,11 +391,10 @@ export class TransactionsService {
         notes: recordContributionDto.notes || `Linked to transaction ${transaction.id}`,
         meta: { linkedTransactionId: transaction.id, attachedExisting: true },
       },
-      userId,
-      transactionClient,
+      transactionClient.databaseTransaction,
     );
     if (contributionPlanId != null) {
-      await this.contributionPlansService.advanceNextDueDate(contributionPlanId, transactionClient);
+      await this.contributionPlansService.advanceNextDueDate(contributionPlanId, transactionClient.databaseTransaction);
     }
 
     return {
@@ -429,13 +407,11 @@ export class TransactionsService {
   private async findRecordedActivity(
     request: RecordContributionDto | RecordWithdrawalDto,
     userId: number,
-    transactionClient: Prisma.TransactionClient,
+    transactionClient: FinancialWorkflowSession,
     withdrawal: boolean,
   ) {
     if (!request.requestId) return null;
-    const event = await transactionClient.investmentEvent.findFirst({
-      where: { investment: { userId }, meta: { path: ['requestId'], equals: request.requestId } },
-    });
+    const event = await transactionClient.findRequestEvent(request.requestId, userId);
     if (!event) return null;
     const sameOperation = withdrawal
       ? event.eventType === InvestmentEventType.WITHDRAWAL_PRINCIPAL
@@ -443,12 +419,12 @@ export class TransactionsService {
     const requestedPlanId = 'contributionPlanId' in request ? request.contributionPlanId : undefined;
     if (!sameOperation || event.investmentId !== Number(request.investmentId)
       || (requestedPlanId != null && event.recurringPlanId !== Number(requestedPlanId))
-      || event.amount?.toNumber() !== Number(request.amount)
+      || event.amount !== Number(request.amount)
       || event.eventDate.toISOString().slice(0, 10) !== request.transactionDate.slice(0, 10)) {
       throw new ConflictException('This request ID has already been used for different investment activity.');
     }
     const transaction = event.linkedTransactionId == null ? null
-      : await transactionClient.transaction.findFirst({ where: { id: event.linkedTransactionId, userId } });
+      : await transactionClient.findTransaction(event.linkedTransactionId, userId);
     if (!transaction) throw new ConflictException('Recorded activity is missing its linked cash transaction.');
     const requestedGoalId = 'goalId' in request ? request.goalId : undefined;
     if (requestedGoalId != null && transaction.goalId !== Number(requestedGoalId)) {
@@ -456,12 +432,7 @@ export class TransactionsService {
     }
     return {
       transaction,
-      investmentEvent: {
-        ...event,
-        amount: event.amount?.toNumber() ?? null,
-        pricePerUnit: event.pricePerUnit?.toNumber() ?? null,
-        netAmount: event.netAmount?.toNumber() ?? null,
-      },
+      investmentEvent: event,
       message: withdrawal ? 'Withdrawal recorded successfully' : 'Contribution recorded successfully',
     };
   }
@@ -469,10 +440,10 @@ export class TransactionsService {
   private async resolveContributionGoalId(
     goalId: number | undefined,
     userId: number,
-    transactionClient: Prisma.TransactionClient,
+    transactionClient: FinancialWorkflowSession,
   ): Promise<number | null> {
     if (goalId == null) return null;
-    const goal = await transactionClient.goal.findFirst({ where: { id: goalId, userId } });
+    const goal = await transactionClient.findGoal(goalId, userId);
     if (!goal) {
       throw new BadRequestException(`Invalid goalId ${goalId}. Goal does not exist for this user.`);
     }
@@ -524,22 +495,13 @@ export class TransactionsService {
     return activePlan ? Number(activePlan.id) : null;
   }
 
-  private async ensureOwnedInvestment(investmentId: string, userId: number, transaction?: Prisma.TransactionClient) {
+  private async ensureOwnedInvestment(investmentId: string, userId: number, transaction?: FinancialWorkflowSession) {
     if (transaction) {
-      const investment = await transaction.investment.findFirst({
-        where: { id: Number(investmentId), userId },
-        include: { assetTypeRef: true, assetCategoryRef: true },
-      });
+      const investment = await transaction.findInvestment(Number(investmentId), userId);
       if (!investment) {
         throw new BadRequestException(`Invalid investmentId ${investmentId}. Investment does not exist for this user.`);
       }
-      return {
-        ...investment,
-        accountingTreatment: investment.accountingTreatmentOverride
-          ?? investment.assetCategoryRef?.accountingTreatment
-          ?? investment.assetTypeRef?.accountingTreatment
-          ?? 'INVESTMENT',
-      };
+      return investment;
     }
     const investment = await this.investmentRepository.findOne(Number(investmentId), userId);
     if (!investment) {
@@ -551,7 +513,7 @@ export class TransactionsService {
     return investment;
   }
 
-  private async assertOpenInvestment(investmentId: string, userId: number, transaction?: Prisma.TransactionClient) {
+  private async assertOpenInvestment(investmentId: string, userId: number, transaction?: FinancialWorkflowSession) {
     const investment = await this.ensureOwnedInvestment(investmentId, userId, transaction);
     if (String(investment.status || '').trim().toLowerCase() === 'closed') {
       throw new BadRequestException('Closed investments cannot be modified.');
@@ -559,8 +521,8 @@ export class TransactionsService {
     return investment;
   }
 
-  private async assertMatchingAccountCurrency(accountId: number, currency: string, userId: number, transaction: Prisma.TransactionClient) {
-    const account = await transaction.financialAccount.findFirst({ where: { id: accountId, userId } });
+  private async assertMatchingAccountCurrency(accountId: number, currency: string, userId: number, transaction: FinancialWorkflowSession) {
+    const account = await transaction.findAccount(accountId, userId);
     if (!account || account.currency.toUpperCase() !== currency.toUpperCase()) {
       throw new BadRequestException('The linked account must belong to you and use the investment currency.');
     }

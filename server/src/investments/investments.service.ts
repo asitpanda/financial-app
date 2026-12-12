@@ -19,6 +19,7 @@ import type {
   EventLike,
   InvestmentCrudRuleInput,
   InvestmentLike,
+  InvestmentContributionScheduleProgress,
   ResolvedAnalyticsRecord,
   SnapshotLike,
   SummaryInvestment,
@@ -28,10 +29,14 @@ import type {
 import { UpdateInvestmentDto } from './dto/update-investment.dto';
 import { InvestmentRepository } from './repositories/investment.repository';
 import { AssetTaxonomyRepository } from '../investment-asset-taxonomy/repositories/asset-taxonomy.repository';
-import { PrismaService } from '../database/prisma.service';
+import { FinancialWorkflowRepository } from '../financial-workflows/financial-workflow.repository';
+import type { FinancialWorkflowSession } from '../financial-workflows/financial-workflow.port';
 import { AnalyticsEngineService } from './analytics/analytics-engine.service';
+import { resolveInvestmentCashTotals, summarizeInvestmentCashFlows } from './investment-cash-flow';
 import { buildPage } from '../common/listing/listing.utils';
 import type { InvestmentListQuery } from './investment.types';
+import { InvestmentBenefitsService } from '../investment-benefits/investment-benefits.service';
+import type { InvestmentBenefitRecord } from '../investment-benefits/investment-benefit.types';
 
 @Injectable()
 export class InvestmentsService {
@@ -41,101 +46,34 @@ export class InvestmentsService {
     private readonly contributionPlansService: InvestmentContributionPlansService,
     private readonly investmentEventsService: InvestmentEventsService,
     private readonly valuationSnapshotsService: ValuationSnapshotsService,
-    private readonly prisma: PrismaService,
+    private readonly workflows: FinancialWorkflowRepository,
     private readonly analyticsEngine: AnalyticsEngineService,
+    private readonly investmentBenefitsService: InvestmentBenefitsService,
   ) {}
 
-  private get appMetaConfigRefDelegate() {
-    return (this.prisma as any).appMetaConfigRef;
-  }
-
-  private async getInvestmentAssetTypeConfigByCode(assetType: string | null | undefined) {
+  private async getInvestmentAssetTypeConfigByCode(assetType: string | null | undefined, session = this.workflows.read()) {
     const normalizedAssetType = String(assetType || '').trim().toUpperCase();
     if (!normalizedAssetType) return null;
-
-    const assetTypeMeta = await this.appMetaConfigRefDelegate.findFirst({
-      where: {
-        module: 'INVESTMENT',
-        configType: 'ASSET_TYPE',
-        code: normalizedAssetType,
-        isActive: true,
-      },
-      orderBy: { sortOrder: 'asc' },
-    });
-
-    if (!assetTypeMeta) return null;
-
-    const categories = await this.appMetaConfigRefDelegate.findMany({
-      where: {
-        module: 'INVESTMENT',
-        configType: 'ASSET_CATEGORY',
-        parentId: assetTypeMeta.id,
-        isActive: true,
-      },
-      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-    });
-
-    return {
-      id: assetTypeMeta.id,
-      code: assetTypeMeta.code,
-      label: assetTypeMeta.label,
-      accountingTreatment: assetTypeMeta.accountingTreatment ?? null,
-      categories: categories.map((category) => ({
-        id: category.id,
-        code: category.code,
-        label: category.label,
-        accountingTreatment: category.accountingTreatment ?? null,
-      })),
-    };
+    return (await session.getMetadata()).find((type) => type.code === normalizedAssetType) ?? null;
   }
 
   private async isValidInvestmentClassification(
     assetType: string | null | undefined,
     assetCategory: string | null | undefined,
+    session = this.workflows.read(),
   ) {
-    const typeConfig = await this.getInvestmentAssetTypeConfigByCode(assetType);
+    const typeConfig = await this.getInvestmentAssetTypeConfigByCode(assetType, session);
     if (!typeConfig) return false;
 
     const normalizedAssetCategory = String(assetCategory || '').trim().toUpperCase();
     return typeConfig.categories.some((categoryConfig) => categoryConfig.code === normalizedAssetCategory);
   }
 
-  private async getInvestmentAssetTypeConfigsFromDb() {
-    const typeRows = await this.appMetaConfigRefDelegate.findMany({
-      where: {
-        module: 'INVESTMENT',
-        configType: 'ASSET_TYPE',
-        isActive: true,
-      },
-      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-    });
-
-    const categoryRows = await this.appMetaConfigRefDelegate.findMany({
-      where: {
-        module: 'INVESTMENT',
-        configType: 'ASSET_CATEGORY',
-        isActive: true,
-      },
-      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
-    });
-
-    return typeRows.map((typeRow) => ({
-      id: typeRow.id,
-      code: typeRow.code,
-      label: typeRow.label,
-      accountingTreatment: typeRow.accountingTreatment ?? null,
-      categories: categoryRows
-        .filter((categoryRow) => categoryRow.parentId === typeRow.id)
-        .map((categoryRow) => ({
-          id: categoryRow.id,
-          code: categoryRow.code,
-          label: categoryRow.label,
-          accountingTreatment: categoryRow.accountingTreatment ?? null,
-        })),
-    }));
+  private async getInvestmentAssetTypeConfigs() {
+    return this.workflows.read().getMetadata();
   }
 
-  private async assertInvestmentCrudRules(investment: InvestmentCrudRuleInput, userId: number) {
+  private async assertInvestmentCrudRules(investment: InvestmentCrudRuleInput, userId: number, session: FinancialWorkflowSession) {
     const accountId = Number(investment.accountId);
     if (!Number.isInteger(accountId) || accountId < 1) {
       throw new BadRequestException({
@@ -144,10 +82,7 @@ export class InvestmentsService {
       });
     }
 
-    const account = await this.prisma.financialAccount.findFirst({
-      where: { id: accountId, userId },
-      select: { id: true, currency: true },
-    });
+    const account = await session.findAccount(accountId, userId);
     if (!account) {
       throw new BadRequestException({
         message: 'Selected account was not found for the current user',
@@ -180,7 +115,7 @@ export class InvestmentsService {
       });
     }
 
-    const assetTypeConfig = await this.getInvestmentAssetTypeConfigByCode(investment.assetType);
+    const assetTypeConfig = await this.getInvestmentAssetTypeConfigByCode(investment.assetType, session);
     if (!assetTypeConfig) {
       throw new BadRequestException({
         message: 'Unsupported investment type',
@@ -188,7 +123,7 @@ export class InvestmentsService {
       });
     }
 
-    if (!(await this.isValidInvestmentClassification(investment.assetType, investment.assetCategory))) {
+    if (!(await this.isValidInvestmentClassification(investment.assetType, investment.assetCategory, session))) {
       throw new BadRequestException({
         message: 'Investment category is not valid for the selected type',
         field: 'assetCategory',
@@ -251,9 +186,10 @@ export class InvestmentsService {
   }
 
   async create(createInvestmentDto: CreateInvestmentDto, userId: number) {
-    await this.assertInvestmentCrudRules(createInvestmentDto, userId);
-    await this.assertTaxonomyOwnership(createInvestmentDto.assetTaxonomyId, userId);
-    return this.prisma.$transaction(async (transaction) => {
+    return this.workflows.run(async (session) => {
+      const transaction = session.databaseTransaction;
+      await this.assertInvestmentCrudRules(createInvestmentDto, userId, session);
+      await this.assertTaxonomyOwnership(createInvestmentDto.assetTaxonomyId, userId);
       const created = await this.repository.create(createInvestmentDto, userId, transaction);
 
       // Seed opening events so totalInvested/currentValue are event-sourced from day one.
@@ -276,52 +212,31 @@ export class InvestmentsService {
         }
 
         if (createInvestmentDto.currentValue != null && created.accountingTreatment !== 'PROTECTION_EXPENSE') {
-          await transaction.valuationSnapshot.create({
-            data: {
-              userId,
-              investmentId: created.id,
-              snapshotDate: new Date(createInvestmentDto.lastValuationAt ?? new Date().toISOString()),
-              marketValue: createInvestmentDto.currentValue,
-              source: 'manual',
-            },
-          });
-          await transaction.investment.update({
-            where: { id: created.id },
-            data: { currentValue: createInvestmentDto.currentValue, currentValueSource: 'valuation_snapshot', lastValuationAt: new Date(createInvestmentDto.lastValuationAt ?? new Date().toISOString()) },
-          });
+          await session.createOpeningValuation(created.id, userId, createInvestmentDto.currentValue,
+            new Date(createInvestmentDto.lastValuationAt ?? new Date().toISOString()));
         }
       }
 
       for (const benefit of createInvestmentDto.expectedBenefits ?? []) {
         if (benefit.destinationAccountId != null) {
-          const account = await transaction.financialAccount.findFirst({
-            where: { id: benefit.destinationAccountId, userId, currency: createInvestmentDto.currency },
-          });
-          if (!account) throw new BadRequestException('Benefit destination must be an owned account in the investment currency.');
+          const account = await session.findAccount(benefit.destinationAccountId, userId);
+          if (!account || account.currency !== createInvestmentDto.currency) throw new BadRequestException('Benefit destination must be an owned account in the investment currency.');
         }
-        await transaction.investmentBenefit.create({
-          data: {
-            investmentId: created.id,
-            benefitType: benefit.benefitType,
-            amount: benefit.amount,
-            benefitDate: new Date(benefit.benefitDate),
-            destinationAccountId: benefit.destinationAccountId ?? null,
-            notes: benefit.notes,
-          },
-        });
+        await session.createExpectedBenefit(created.id, benefit);
       }
 
       if (createInvestmentDto.recurringPlan) {
         await this.contributionPlansService.confirmRecurringPlan(String(created.id), createInvestmentDto.recurringPlan, userId, transaction);
       }
-      const saved = await transaction.investment.findUnique({ where: { id: created.id } });
-      return { ...created, ...saved };
-    }, { isolationLevel: 'Serializable' });
+      const saved = await session.findInvestment(created.id, userId);
+      if (!saved) throw new BadRequestException('Created investment could not be loaded.');
+      return saved;
+    });
   }
 
   async getMetadata() {
     return {
-      asset_configs: await this.getInvestmentAssetTypeConfigsFromDb(),
+      asset_configs: await this.getInvestmentAssetTypeConfigs(),
     };
   }
 
@@ -518,7 +433,7 @@ export class InvestmentsService {
     snapshots: SnapshotLike[] = [],
   ): ResolvedAnalyticsRecord {
     const currentValue = this.getEffectiveCurrentValue(investment);
-    const investedAmount = Number(investment?.totalInvested || 0);
+    const investedAmount = investment.totalContributed ?? Number(investment.totalInvested ?? 0);
 
     return {
       id: investment.id,
@@ -527,7 +442,7 @@ export class InvestmentsService {
       accountingTreatment: investment.accountingTreatment ?? 'INVESTMENT',
       investedAmount,
       currentValue,
-      returnAmount: currentValue - investedAmount,
+      returnAmount: currentValue + (investment.totalReceived ?? 0) - investedAmount,
       timelineStartDate: this.getTimelineStartDate(investment, snapshots),
       snapshots,
     };
@@ -706,7 +621,7 @@ export class InvestmentsService {
         const monthPoints = this.buildMonthlyTrendDates(earliestStart);
         const invested = items.reduce((sum, item) => sum + item.investedAmount, 0);
         const currentValue = items.reduce((sum, item) => sum + item.currentValue, 0);
-        const returnAmount = currentValue - invested;
+        const returnAmount = items.reduce((sum, item) => sum + item.returnAmount, 0);
         const returnPercentage = invested > 0 ? (returnAmount / invested) * 100 : 0;
 
         return {
@@ -807,13 +722,17 @@ export class InvestmentsService {
   private isWithinDays(value: string | Date | null | undefined, days: number) {
     if (!value) return false;
 
-    const target = new Date(value).getTime();
+    const targetDate = new Date(value);
+    targetDate.setHours(0, 0, 0, 0);
+    const target = targetDate.getTime();
     if (Number.isNaN(target)) return false;
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const start = today.getTime();
-    const end = start + days * 24 * 60 * 60 * 1000;
+    const endDate = new Date(today);
+    endDate.setDate(endDate.getDate() + days);
+    const end = endDate.getTime();
 
     return target >= start && target <= end;
   }
@@ -935,11 +854,12 @@ export class InvestmentsService {
       return [];
     }
 
+    const asOf = new Date();
     const confirmedEvents = events
       .filter(
         (event) =>
           this.normalizeEventStatus(event?.status) === 'CONFIRMED' &&
-          (event?.eventDate || event?.dueDate),
+          event.eventDate && new Date(event.eventDate) <= asOf,
       )
       .sort(
         (left, right) =>
@@ -947,12 +867,15 @@ export class InvestmentsService {
           new Date(right.eventDate || right.dueDate || 0).getTime(),
       );
     let eventIndex = 0;
-    let investedValue = confirmedEvents.length === 0
-      ? Number(investment?.totalInvested ?? 0)
-      : 0;
+    const capitalTotals = resolveInvestmentCashTotals(
+      confirmedEvents, investment.accountingTreatment, Number(investment.totalInvested ?? 0), asOf,
+    );
+    let investedValue = capitalTotals.hasCapitalHistory ? 0 : capitalTotals.totalContributed;
+    let receivedValue = 0;
 
     return [...snapshots]
-      .filter((snapshot) => snapshot?.snapshotDate)
+      .filter((snapshot) => snapshot.snapshotDate && new Date(snapshot.snapshotDate) <= asOf &&
+        investment.accountingTreatment !== 'PROTECTION_EXPENSE')
       .sort(
         (left, right) =>
           new Date(left.snapshotDate).getTime() -
@@ -964,7 +887,9 @@ export class InvestmentsService {
           return history;
         }
 
-        const snapshotTime = new Date(date).getTime();
+        const snapshotEnd = new Date(date);
+        snapshotEnd.setUTCHours(23, 59, 59, 999);
+        const snapshotTime = Math.min(snapshotEnd.getTime(), asOf.getTime());
         while (eventIndex < confirmedEvents.length) {
           const event = confirmedEvents[eventIndex];
           const eventTime = new Date(event.eventDate || event.dueDate || 0).getTime();
@@ -972,20 +897,14 @@ export class InvestmentsService {
             break;
           }
 
-          const amount = Number(event.amount || 0);
-          if (
-            event.eventType === InvestmentEventType.CONTRIBUTION ||
-            event.eventType === InvestmentEventType.OPENING_BALANCE
-          ) {
-            investedValue += amount;
-          } else if (event.eventType === InvestmentEventType.WITHDRAWAL_PRINCIPAL) {
-            investedValue -= amount;
-          }
+          const cashFlows = summarizeInvestmentCashFlows([event], investment.accountingTreatment);
+          investedValue += cashFlows.totalContributed;
+          receivedValue += cashFlows.totalReceived;
           eventIndex += 1;
         }
 
         const currentValue = Number(snapshot.marketValue ?? 0);
-        const gainLossValue = currentValue - investedValue;
+        const gainLossValue = currentValue + receivedValue - investedValue;
         const gainLossPercentage =
           investedValue > 0 ? (gainLossValue / investedValue) * 100 : 0;
 
@@ -1006,10 +925,13 @@ export class InvestmentsService {
     return String(value || '').trim().toUpperCase();
   }
 
-  private buildPerformanceHistoryFromEvents(events: EventLike[] = []) {
+  private buildPerformanceHistoryFromEvents(investment: InvestmentLike, events: EventLike[] = []) {
+    if (investment.accountingTreatment !== 'INVESTMENT') return [];
+    const asOf = new Date();
     const confirmedEvents = events
       .filter(
-        (event) => this.normalizeEventStatus(event?.status) === 'CONFIRMED',
+        (event) => this.normalizeEventStatus(event?.status) === 'CONFIRMED' &&
+          event.eventDate && new Date(event.eventDate) <= asOf,
       )
       .sort(
         (left, right) =>
@@ -1021,39 +943,28 @@ export class InvestmentsService {
       return [];
     }
 
-    let investedValue = 0;
-    let currentValue = 0;
+    const capitalTotals = resolveInvestmentCashTotals(
+      confirmedEvents, investment.accountingTreatment, Number(investment.totalInvested ?? 0), asOf,
+    );
+    let investedValue = capitalTotals.hasCapitalHistory ? 0 : capitalTotals.totalContributed;
+    let receivedValue = 0;
+    let retainedIncome = 0;
 
     return confirmedEvents.reduce((history, event) => {
-      const amount = Number(event?.amount || 0);
-      const eventDate = event?.eventDate || event?.dueDate;
+      const eventDate = event.eventDate;
       const eventDateString = this.toOptionalDateString(eventDate);
 
       if (!eventDateString) {
         return history;
       }
 
-      if (
-        event?.eventType === InvestmentEventType.CONTRIBUTION ||
-        event?.eventType === InvestmentEventType.OPENING_BALANCE
-      ) {
-        investedValue += amount;
-        currentValue += amount;
-      } else if (
-        event?.eventType === InvestmentEventType.WITHDRAWAL_PRINCIPAL
-      ) {
-        investedValue -= amount;
-        currentValue -= amount;
-      } else if (
-        event?.eventType === InvestmentEventType.OPENING_INCOME_CREDIT ||
-        event?.eventType === InvestmentEventType.INCOME_CREDIT
-      ) {
-        currentValue += amount;
-      } else {
-        return history;
-      }
+      const cashFlows = summarizeInvestmentCashFlows([event], investment.accountingTreatment);
+      investedValue += cashFlows.totalContributed;
+      receivedValue += cashFlows.totalReceived;
+      retainedIncome += cashFlows.retainedIncome;
+      const currentValue = Math.max(0, investedValue - receivedValue + retainedIncome);
 
-      const gainLossValue = currentValue - investedValue;
+      const gainLossValue = currentValue + receivedValue - investedValue;
       const gainLossPercentage =
         investedValue > 0 ? (gainLossValue / investedValue) * 100 : 0;
 
@@ -1197,7 +1108,7 @@ export class InvestmentsService {
         const monthPoints = this.buildMonthlyTrendDates(earliestStart);
         const invested = records.reduce((sum, r) => sum + r.investedAmount, 0);
         const currentValue = records.reduce((sum, r) => sum + r.currentValue, 0);
-        const returnAmount = currentValue - invested;
+        const returnAmount = records.reduce((sum, record) => sum + record.returnAmount, 0);
         const returnPercentage = invested > 0 ? (returnAmount / invested) * 100 : 0;
         return {
           key: catKey,
@@ -1226,42 +1137,53 @@ export class InvestmentsService {
   private buildDashboardSummary(
     investments: SummaryInvestment[],
     records: ResolvedAnalyticsRecord[],
+    benefits: InvestmentBenefitRecord[],
   ): InvestmentDashboardSummaryDto {
     // Only products participate in portfolio totals/gain-loss when their accounting treatment is INVESTMENT.
     const investmentRecords = records.filter((record) => record.accountingTreatment === 'INVESTMENT');
-    const investmentRows = investments.filter((investment) => (investment.accountingTreatment ?? 'INVESTMENT') === 'INVESTMENT');
     const insuranceSavingsRows = investments.filter((investment) => investment.accountingTreatment === 'INSURANCE_SAVINGS');
     const protectionExpenseRows = investments.filter((investment) => investment.accountingTreatment === 'PROTECTION_EXPENSE');
 
-    const totalInvested = investmentRows.reduce(
-      (sum, investment) => sum + Number(investment.totalInvested || 0),
+    const totalInvested = investmentRecords.reduce(
+      (sum, record) => sum + record.investedAmount,
       0,
     );
     const totalCurrentValue = investmentRecords.reduce(
       (sum, record) => sum + Number(record.currentValue || 0),
       0,
     );
-    const totalReturn = totalCurrentValue - totalInvested;
+    const totalReturn = investmentRecords.reduce((sum, record) => sum + record.returnAmount, 0);
     const returnPercentage =
       totalInvested > 0 ? (totalReturn / totalInvested) * 100 : 0;
 
-    // KPI 1: Upcoming Maturity (INVESTMENT only, within 90 days)
-    const upcomingMaturity = investmentRecords
-      .filter(
-        (record) =>
-          record.investment.status === 'active' &&
-          this.isWithinDays(record.investment.maturityDate, 90),
-      )
-      .reduce((sum, record) => sum + Number(record.currentValue || 0), 0);
-
-    // KPI 3 Extended: Upcoming maturity/benefits from INSURANCE_SAVINGS (within 90 days)
-    const upcomingMaturityFromInsuranceSavings = insuranceSavingsRows
-      .filter(
-        (investment) =>
-          investment.status === 'active' &&
-          this.isWithinDays(investment.maturityDate, 90),
-      )
-      .reduce((sum, investment) => sum + Number(investment.currentValue || 0), 0);
+    let upcomingMaturity = 0;
+    let upcomingMaturityFromInsuranceSavings = 0;
+    let upcomingMaturityRecordedCount = 0;
+    let upcomingMaturityUnrecordedCount = 0;
+    for (const investment of investments) {
+      if (!['active', 'matured'].includes(investment.status) ||
+        investment.accountingTreatment === 'PROTECTION_EXPENSE') continue;
+      const maturityBenefits = benefits.filter((benefit) =>
+        benefit.investmentId === Number(investment.id) && benefit.benefitType === 'MATURITY',
+      );
+      for (const benefit of maturityBenefits) {
+        if (benefit.status !== 'EXPECTED' || !this.isWithinDays(benefit.benefitDate, 90)) continue;
+        upcomingMaturityRecordedCount += 1;
+        if (investment.accountingTreatment === 'INSURANCE_SAVINGS') {
+          upcomingMaturityFromInsuranceSavings += benefit.amount;
+        } else {
+          upcomingMaturity += benefit.amount;
+        }
+      }
+      const maturityDate = investment.maturityDate;
+      if (maturityDate && this.isWithinDays(maturityDate, 90) &&
+        !maturityBenefits.some((benefit) =>
+          new Date(benefit.benefitDate).toISOString().slice(0, 10) ===
+          new Date(maturityDate).toISOString().slice(0, 10),
+        )) {
+        upcomingMaturityUnrecordedCount += 1;
+      }
+    }
 
     // KPI 4: Insurance Cover breakdown
     const insuranceCoverProtection = protectionExpenseRows
@@ -1283,7 +1205,7 @@ export class InvestmentsService {
     // KPI 2: Total Contributions (INVESTMENT + INSURANCE_SAVINGS)
     const insuranceSavingsContribution = insuranceSavingsRows
       .filter((investment) => investment.status === 'active')
-      .reduce((sum, investment) => sum + Number(investment.totalInvested || 0), 0);
+      .reduce((sum, investment) => sum + (investment.totalContributed ?? Number(investment.totalInvested ?? 0)), 0);
 
     const totalContributions = totalInvested + insuranceSavingsContribution;
 
@@ -1312,6 +1234,8 @@ export class InvestmentsService {
       totalCurrentValueFromInsuranceSavings,
       upcomingMaturity,
       upcomingMaturityFromInsuranceSavings,
+      upcomingMaturityRecordedCount,
+      upcomingMaturityUnrecordedCount,
       insuranceCover,
       insuranceCoverProtection,
       insuranceCoverSavings,
@@ -1329,8 +1253,8 @@ export class InvestmentsService {
     latestSnapshot: SnapshotLike | null,
     realizedMetrics?: {
       realizedAmount: number;
-      realizedProfitLoss: number;
-      realizedProfitLossPercentage: number;
+      realizedProfitLoss: number | null;
+      realizedProfitLossPercentage: number | null;
     },
   ): InvestmentDetailResponseDto {
     return {
@@ -1348,6 +1272,8 @@ export class InvestmentsService {
       realizedProfitLossPercentage: realizedMetrics?.realizedProfitLossPercentage,
       startDate: this.toOptionalDateString(investment.startDate),
       status: investment.status,
+      closedAt: this.toOptionalDateString(investment.closedAt),
+      closingBenefitId: investment.closingBenefitId ?? null,
       maturityDate: this.toOptionalDateString(investment.maturityDate),
       currency: investment.currency ?? undefined,
       contributionMode: investment.contributionMode ?? undefined,
@@ -1369,20 +1295,20 @@ export class InvestmentsService {
     investment: InvestmentLike,
     events: EventLike[] = [],
   ) {
-    const confirmedEvents = events.filter(
-      (event) => this.normalizeEventStatus(event?.status) === 'CONFIRMED',
+    const cashFlows = resolveInvestmentCashTotals(
+      events, investment.accountingTreatment, Number(investment.totalInvested ?? 0), new Date(),
     );
-    const investedPrincipal = Number(investment.totalInvested || 0);
-    const realizedAmount = confirmedEvents
-      .filter((event) => event?.eventType === InvestmentEventType.BENEFIT_RECEIPT)
-      .reduce((sum, event) => sum + Number(event?.amount || 0), 0);
-    const realizedProfitLoss = realizedAmount - investedPrincipal;
+    const investedPrincipal = cashFlows.totalContributed;
+    const realizedAmount = cashFlows.totalReceived;
+    const realizedProfitLoss = investment.accountingTreatment !== 'PROTECTION_EXPENSE' &&
+      cashFlows.hasCapitalHistory && this.hasRecordedClosure(investment, events, new Date())
+      ? realizedAmount - investedPrincipal : null;
 
     return {
       realizedAmount,
       realizedProfitLoss,
       realizedProfitLossPercentage:
-        investedPrincipal > 0 ? (realizedProfitLoss / investedPrincipal) * 100 : 0,
+        realizedProfitLoss != null && investedPrincipal > 0 ? (realizedProfitLoss / investedPrincipal) * 100 : null,
     };
   }
 
@@ -1391,7 +1317,14 @@ export class InvestmentsService {
     valuationSnapshots: SnapshotLike[],
     investmentEvents: EventLike[],
   ): InvestmentPerformanceResponseDto {
-    const latestSnapshot = this.getLatestSnapshot(valuationSnapshots);
+    if (investment.accountingTreatment === 'PROTECTION_EXPENSE') {
+      return { investmentId: investment.id, performanceHistorySource: null, performanceHistory: [] };
+    }
+    const asOf = new Date();
+    const observedSnapshots = valuationSnapshots.filter((snapshot) =>
+      snapshot.snapshotDate && new Date(snapshot.snapshotDate) <= asOf,
+    );
+    const latestSnapshot = this.getLatestSnapshot(observedSnapshots);
 
     if (latestSnapshot) {
       return {
@@ -1399,7 +1332,7 @@ export class InvestmentsService {
         performanceHistorySource: 'valuation_snapshot',
         performanceHistory: this.buildPerformanceHistoryFromSnapshots(
           investment,
-          valuationSnapshots,
+          observedSnapshots,
           investmentEvents,
         ),
       };
@@ -1407,8 +1340,8 @@ export class InvestmentsService {
 
     return {
       investmentId: investment.id,
-      performanceHistorySource: 'investment_event',
-      performanceHistory: this.buildPerformanceHistoryFromEvents(investmentEvents),
+      performanceHistorySource: investment.accountingTreatment === 'INVESTMENT' ? 'investment_event' : null,
+      performanceHistory: this.buildPerformanceHistoryFromEvents(investment, investmentEvents),
     };
   }
 
@@ -1420,16 +1353,9 @@ export class InvestmentsService {
     const plans = suppliedPlans ?? (await this.contributionPlansService.findAllByUser(userId));
     const plansByInvestmentId = new Map<string, ActivePlanLike[]>();
     const eventsByInvestmentId = new Map<string, EventLike[]>();
-    const investmentsNeedingEvents = investments.filter((investment) => {
-      const needsDerivedValuation = !Number.isFinite(
-        Number(investment?.currentValue ?? Number.NaN),
-      );
-      return needsDerivedValuation || this.isClosedInvestment(investment);
-    });
-
-    if (investmentsNeedingEvents.length > 0) {
+    if (investments.length > 0) {
       const eventGroups = await Promise.all(
-        investmentsNeedingEvents.map(async (investment) => ({
+        investments.map(async (investment) => ({
           investmentId: String(investment.id),
           events: await this.investmentEventsService.findAllByInvestment(String(investment.id)),
         })),
@@ -1446,8 +1372,13 @@ export class InvestmentsService {
       plansByInvestmentId.set(investmentId, existingPlans);
     });
 
+    const asOf = new Date();
     return investments.map((investment) => {
-      const investmentEvents = eventsByInvestmentId.get(String(investment.id)) ?? [];
+      const investmentEvents = (eventsByInvestmentId.get(String(investment.id)) ?? [])
+        .filter((event) => event.eventDate && new Date(event.eventDate) <= asOf);
+      const cashFlows = resolveInvestmentCashTotals(
+        investmentEvents, investment.accountingTreatment, Number(investment.totalInvested ?? 0), asOf,
+      );
       const hydratedInvestment = this.hydrateInvestmentWithDerivedEventValuation(
         investment,
         investmentEvents,
@@ -1455,15 +1386,18 @@ export class InvestmentsService {
       const realizedMetrics = this.isClosedInvestment(investment)
         ? this.buildRealizedInvestmentMetrics(investment, investmentEvents)
         : null;
-      const gainLossAmount = realizedMetrics?.realizedProfitLoss ??
-        Number(hydratedInvestment.currentValue || 0) - Number(hydratedInvestment.totalInvested || 0);
+      const gainLossAmount = investment.accountingTreatment === 'PROTECTION_EXPENSE' ? 0
+        : realizedMetrics ? realizedMetrics.realizedProfitLoss
+          : Number(hydratedInvestment.currentValue ?? 0) + cashFlows.totalReceived - cashFlows.totalContributed;
 
       return {
         ...hydratedInvestment,
+        totalContributed: cashFlows.totalContributed,
+        totalReceived: cashFlows.totalReceived,
         gainLossAmount,
-        gainLossPercentage: realizedMetrics?.realizedProfitLossPercentage ?? (
-          Number(hydratedInvestment.totalInvested || 0) > 0
-            ? (gainLossAmount / Number(hydratedInvestment.totalInvested)) * 100
+        gainLossPercentage: realizedMetrics ? realizedMetrics.realizedProfitLossPercentage : (
+          cashFlows.totalContributed > 0
+            ? (gainLossAmount / cashFlows.totalContributed) * 100
             : null
         ),
         activeContributionPlan: this.mapActiveContributionPlan(
@@ -1492,22 +1426,38 @@ export class InvestmentsService {
     return String(investment?.status || '').trim().toLowerCase() === 'closed';
   }
 
+  private hasRecordedClosure(investment: InvestmentLike, events: EventLike[], asOf: Date) {
+    const closedAt = investment.closedAt;
+    if (!closedAt || closedAt > asOf || investment.closingBenefitId == null) return false;
+    return events.some((event) =>
+      event.linkedBenefitId === investment.closingBenefitId &&
+      this.normalizeEventStatus(event.status) === 'CONFIRMED' &&
+      event.eventDate && new Date(event.eventDate) <= closedAt &&
+      (event.eventType === InvestmentEventType.BENEFIT_RECEIPT ||
+        event.eventType === InvestmentEventType.WITHDRAWAL_PRINCIPAL),
+    );
+  }
+
   private async buildDashboardUpcoming(userId: number) {
     const investments = (await this.getSummaryInvestments(userId)).filter(
       (investment) => !this.isClosedInvestment(investment),
     );
 
-    // Includes overdue contributions and anything due within the next 60 days.
-    const contributionHorizon = new Date();
-    contributionHorizon.setDate(contributionHorizon.getDate() + 60);
+    // The actionable list matches the displayed schedule month, plus arrears.
+    const scheduleWindow = this.getReportingMonthWindow(new Date());
+    const nextMonthStart = new Date(Date.UTC(
+      scheduleWindow.startDate.getUTCFullYear(),
+      scheduleWindow.startDate.getUTCMonth() + 1,
+      1,
+    ));
 
     const upcomingContributions = investments
       .filter(
         (investment) =>
           investment.status === 'active' &&
           investment.activeContributionPlan?.nextDueDate &&
-          new Date(investment.activeContributionPlan.nextDueDate).getTime() <=
-            contributionHorizon.getTime(),
+          new Date(investment.activeContributionPlan.nextDueDate).getTime() <
+            nextMonthStart.getTime(),
       )
       .sort((left, right) =>
         new Date(left.activeContributionPlan?.nextDueDate || 0).getTime() -
@@ -1553,10 +1503,243 @@ export class InvestmentsService {
     };
   }
 
+  private getReportingMonthWindow(asOf: Date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(asOf);
+    const getPart = (type: Intl.DateTimeFormatPartTypes) => {
+      const value = parts.find((part) => part.type === type)?.value;
+      if (!value) throw new Error(`Unable to resolve reporting month ${type}`);
+      return value;
+    };
+    const year = Number(getPart('year'));
+    const month = Number(getPart('month'));
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+
+    return {
+      month: monthKey,
+      startDate: new Date(Date.UTC(year, month - 1, 1)),
+      endDate: new Date(Date.UTC(year, month, 0)),
+    };
+  }
+
+  private toDateOnlyString(value: string | Date) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException('Recurring payment has an invalid due date');
+    }
+    return date.toISOString().slice(0, 10);
+  }
+
+  private async buildContributionScheduleProgress(
+    investments: SummaryInvestment[],
+    events: EventLike[],
+    asOf: Date,
+  ): Promise<InvestmentContributionScheduleProgress> {
+    const window = this.getReportingMonthWindow(asOf);
+    const nextMonthStart = new Date(Date.UTC(window.startDate.getUTCFullYear(), window.startDate.getUTCMonth() + 1, 1));
+    const nextMonthEnd = new Date(Date.UTC(window.startDate.getUTCFullYear(), window.startDate.getUTCMonth() + 2, 0));
+    const nextMonth = nextMonthStart.toISOString().slice(0, 7);
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(asOf);
+    const activeInvestmentIds = investments
+      .filter((investment) => String(investment.status).trim().toLowerCase() === 'active')
+      .map((investment) => Number(investment.id));
+    const scheduledOccurrences =
+      await this.contributionPlansService.findScheduledOccurrencesByInvestmentIds(
+        activeInvestmentIds,
+        window.startDate,
+        nextMonthEnd,
+      );
+    const occurrenceKey = (planId: string | number, dueDate: string) =>
+      `${String(planId)}:${dueDate}`;
+    const occurrences = new Map<
+      string,
+      { investmentId?: string | number; planId?: string | number; dueDate: string; amount: number }
+    >();
+
+    for (const occurrence of scheduledOccurrences) {
+      const amount = Number(occurrence.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new BadRequestException('Scheduled contribution amount must be a positive number');
+      }
+      occurrences.set(occurrenceKey(occurrence.planId, occurrence.dueDate), {
+        investmentId: occurrence.investmentId,
+        planId: occurrence.planId,
+        dueDate: occurrence.dueDate,
+        amount,
+      });
+    }
+
+    const confirmedPayments = new Map<
+      string,
+      { investmentId?: string | number; planId: string | number; dueDate: string; amount: number; missingAmount: boolean }
+    >();
+    const skippedOccurrences = new Set<string>();
+
+    for (const event of events) {
+      if (
+        event.recurringPlanId == null ||
+        !event.dueDate ||
+        (event.eventType !== InvestmentEventType.CONTRIBUTION &&
+          event.eventType !== InvestmentEventType.PREMIUM)
+      ) {
+        continue;
+      }
+
+      const dueDate = this.toDateOnlyString(event.dueDate);
+      if (dueDate > this.toDateOnlyString(nextMonthEnd)) {
+        continue;
+      }
+
+      const key = occurrenceKey(event.recurringPlanId, dueDate);
+      const status = this.normalizeEventStatus(event.status);
+      if (status === 'CONFIRMED') {
+        if (!event.eventDate || new Date(event.eventDate) > asOf) continue;
+        const payment = confirmedPayments.get(key) ?? {
+          investmentId: event.investmentId ?? undefined,
+          planId: event.recurringPlanId,
+          dueDate,
+          amount: 0,
+          missingAmount: false,
+        };
+        if (event.amount == null) {
+          payment.missingAmount = true;
+        } else {
+          const amount = Number(event.amount);
+          if (!Number.isFinite(amount) || amount < 0) {
+            throw new BadRequestException('Recurring payment amount must be a non-negative number');
+          }
+          payment.amount += amount;
+        }
+        confirmedPayments.set(key, payment);
+      } else if (status === 'SKIPPED' || status === 'CANCELLED') {
+        skippedOccurrences.add(key);
+      }
+    }
+
+    for (const [key, payment] of confirmedPayments) {
+      if (!occurrences.has(key) && payment.dueDate >= this.toDateOnlyString(window.startDate)) {
+        occurrences.set(key, {
+          investmentId: payment.investmentId,
+          planId: payment.planId,
+          dueDate: payment.dueDate,
+          amount: payment.amount,
+        });
+      }
+    }
+
+    let scheduled = 0;
+    let paid = 0;
+    let balance = 0;
+    let arrears = 0;
+    let overdue = 0;
+    let upcoming = 0;
+    let nextMonthCashNeeded = 0;
+    let overpaid = 0;
+    let hasMissingConfirmedAmount = false;
+    let hasMissingNextMonthAmount = false;
+    const pendingPayments: InvestmentContributionScheduleProgress['pendingPayments'] = [];
+    const nextMonthPayments: InvestmentContributionScheduleProgress['nextMonthPayments'] = [];
+    const currentPayments: InvestmentContributionScheduleProgress['currentPayments'] = [];
+    for (const [key, occurrence] of occurrences) {
+      const payment = confirmedPayments.get(key);
+      if (skippedOccurrences.has(key) && !payment) continue;
+
+      const remaining = Math.max(occurrence.amount - (payment?.amount ?? 0), 0);
+      if (occurrence.dueDate >= this.toDateOnlyString(nextMonthStart)) {
+        hasMissingNextMonthAmount ||= payment?.missingAmount ?? false;
+        nextMonthCashNeeded += remaining;
+        if (remaining > 0 && !payment?.missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
+          nextMonthPayments.push({
+            investmentId: occurrence.investmentId,
+            planId: occurrence.planId,
+            dueDate: occurrence.dueDate,
+            amount: remaining,
+          });
+        }
+      } else {
+        if (occurrence.investmentId != null && occurrence.planId != null &&
+          (occurrence.dueDate >= this.toDateOnlyString(window.startDate) || remaining > 0 || payment?.missingAmount)) {
+          currentPayments.push({
+            investmentId: occurrence.investmentId,
+            planId: occurrence.planId,
+            dueDate: occurrence.dueDate,
+            amount: occurrence.amount,
+            paidAmount: payment?.missingAmount ? null : payment?.amount ?? 0,
+            remainingAmount: payment?.missingAmount ? null : remaining,
+          });
+        }
+        if (remaining > 0 && !payment?.missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
+          pendingPayments.push({
+            investmentId: occurrence.investmentId,
+            planId: occurrence.planId,
+            dueDate: occurrence.dueDate,
+            amount: remaining,
+          });
+        }
+        hasMissingConfirmedAmount ||= payment?.missingAmount ?? false;
+        if (occurrence.dueDate < this.toDateOnlyString(window.startDate)) {
+          arrears += remaining;
+        } else {
+          scheduled += occurrence.amount;
+          paid += Math.min(payment?.amount ?? 0, occurrence.amount);
+          overpaid += Math.max((payment?.amount ?? 0) - occurrence.amount, 0);
+          balance += remaining;
+          if (occurrence.dueDate < today) overdue += remaining;
+          else upcoming += remaining;
+        }
+      }
+    }
+
+    if (hasMissingConfirmedAmount) {
+      return {
+        month: window.month,
+        scheduled,
+        paid: null,
+        balance: null,
+        overpaid: null,
+        quality: 'incomplete',
+        arrears: null,
+        overdue: null,
+        upcoming: null,
+        cashNeeded: null,
+        nextMonth,
+        nextMonthCashNeeded: hasMissingNextMonthAmount ? null : nextMonthCashNeeded,
+        pendingPayments: [],
+        currentPayments: currentPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
+        nextMonthPayments: hasMissingNextMonthAmount ? [] : nextMonthPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
+      };
+    }
+
+    return {
+      month: window.month,
+      scheduled,
+      paid,
+      balance,
+      overpaid,
+      quality: 'complete',
+      arrears,
+      overdue,
+      upcoming,
+      cashNeeded: balance + arrears,
+      nextMonth,
+      nextMonthCashNeeded: hasMissingNextMonthAmount ? null : nextMonthCashNeeded,
+      pendingPayments: pendingPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
+      currentPayments: currentPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
+      nextMonthPayments: hasMissingNextMonthAmount ? [] : nextMonthPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
+    };
+  }
+
   async getDashboardAnalytics(userId: number): Promise<unknown> {
-    const [allInvestments, upcoming] = await Promise.all([
-      this.getSummaryInvestments(userId),
+    const [allInvestments, upcoming, benefits] = await Promise.all([
+      this.findAll(userId),
       this.buildDashboardUpcoming(userId),
+      this.investmentBenefitsService.findAll(userId),
     ]);
     const investments = allInvestments.filter(
       (investment) => !this.isClosedInvestment(investment),
@@ -1565,16 +1748,24 @@ export class InvestmentsService {
     if (currencies.size > 1) {
       throw new BadRequestException('Portfolio analytics cannot aggregate different currencies without an exchange-rate policy. Holdings remain available separately.');
     }
-    const facts = await this.analyticsEngine.loadFacts(userId, investments);
+    const allFacts = await this.analyticsEngine.loadFacts(userId, allInvestments);
+    const activeIds = new Set(investments.map((investment) => String(investment.id)));
+    const facts = {
+      investments,
+      events: allFacts.events.filter((event) => activeIds.has(String(event.investmentId))),
+      snapshots: allFacts.snapshots.filter((snapshot) => activeIds.has(String(snapshot.investmentId))),
+    };
     const query = {
       range: 'ALL' as const,
       granularity: 'YEAR' as const,
       calendar: 'FISCAL' as const,
       fiscalYearStartMonth: 3,
     };
-    const [points, monthlyPoints] = await Promise.all([
+    const asOf = new Date();
+    const [points, monthlyPoints, contributionSchedule] = await Promise.all([
       this.analyticsEngine.calculate(query, facts),
       this.analyticsEngine.calculate({ ...query, granularity: 'MONTH' }, facts),
+      this.buildContributionScheduleProgress(investments, facts.events, asOf),
     ]);
     const snapshots = facts.snapshots;
     const treatmentByInvestmentId = new Map(
@@ -1586,12 +1777,13 @@ export class InvestmentsService {
       confirmedEvents
         .filter((event) => predicate(event) && (!treatment || treatmentByInvestmentId.get(String(event.investmentId)) === treatment))
         .reduce((sum, event) => sum + eventAmount(event), 0);
-    const investmentContributions = eventTotal(
-      (event) => event.eventType === InvestmentEventType.CONTRIBUTION || event.eventType === InvestmentEventType.OPENING_BALANCE,
-      'INVESTMENT',
-    );
+    const investmentContributions = investments
+      .filter((investment) => investment.accountingTreatment === 'INVESTMENT')
+      .reduce((sum, investment) => sum + (investment.totalContributed ?? 0), 0);
     const isPremiumHistory = (event: EventLike) => event.eventType === InvestmentEventType.PREMIUM || event.eventType === InvestmentEventType.CONTRIBUTION || event.eventType === InvestmentEventType.OPENING_BALANCE;
-    const insuranceSavingsPremiums = eventTotal(isPremiumHistory, 'INSURANCE_SAVINGS');
+    const insuranceSavingsPremiums = investments
+      .filter((investment) => investment.accountingTreatment === 'INSURANCE_SAVINGS')
+      .reduce((sum, investment) => sum + (investment.totalContributed ?? 0), 0);
     const protectionPremiums = eventTotal(isPremiumHistory, 'PROTECTION_EXPENSE');
     const eventBasedContributions = investmentContributions + insuranceSavingsPremiums;
     const snapshotsByInvestment = this.buildSnapshotsByInvestment(snapshots);
@@ -1610,7 +1802,7 @@ export class InvestmentsService {
     const investmentOnlyInvestments = investments.filter(
       (investment) => (investment.accountingTreatment ?? 'INVESTMENT') === 'INVESTMENT',
     );
-    const summary = this.buildDashboardSummary(investments, records);
+    const summary = this.buildDashboardSummary(investments, records, benefits);
     const categoryPerformance = this.buildCategoryPerformanceRows(investmentOnlyRecords);
     const categorySubPerformance = this.buildCategorySubPerformanceRows(investmentOnlyInvestments, snapshotsByInvestment);
     const byKey = points.reduce<Record<string, typeof points[number]>>((result, point) => {
@@ -1619,6 +1811,7 @@ export class InvestmentsService {
     }, {});
 
     return {
+      lifetimePerformance: this.buildLifetimePerformance(allInvestments, allFacts.events),
       responseContext: {
         generatedAt: new Date().toISOString(),
         calculationVersion: '1',
@@ -1647,6 +1840,8 @@ export class InvestmentsService {
             value: summary.upcomingMaturity + summary.upcomingMaturityFromInsuranceSavings,
             investments: summary.upcomingMaturity,
             insuranceSavings: summary.upcomingMaturityFromInsuranceSavings,
+            recordedCount: summary.upcomingMaturityRecordedCount,
+            unrecordedCount: summary.upcomingMaturityUnrecordedCount,
           },
           insuranceCover: {
             value: summary.insuranceCover,
@@ -1673,7 +1868,9 @@ export class InvestmentsService {
         assets: investments.map((investment) => ({
           ...this.normalizeDashboardInvestment(investment),
           premiumsPaid: investment.accountingTreatment === 'INVESTMENT' ? undefined
-            : eventTotal((event) => String(event.investmentId) === String(investment.id) && isPremiumHistory(event)),
+            : investment.accountingTreatment === 'INSURANCE_SAVINGS'
+              ? investment.totalContributed
+              : eventTotal((event) => String(event.investmentId) === String(investment.id) && isPremiumHistory(event)),
         })),
         insurancePosition: {
           cover: summary.insuranceCover,
@@ -1682,10 +1879,62 @@ export class InvestmentsService {
         upcomingMaturities: upcoming.upcomingMaturities,
         allocationMix: { rows: categorySubPerformance },
         upcomingContributions: upcoming.upcomingContributions,
+        contributionSchedule,
         topHoldings: upcoming.topCurrentValueItems,
         recentlyAdded: upcoming.recentInvestments,
       },
     };
+  }
+
+  private buildLifetimePerformance(investments: SummaryInvestment[], events: EventLike[]) {
+    const byCurrency = new Map<string, SummaryInvestment[]>();
+    for (const investment of investments) {
+      if (investment.accountingTreatment === 'PROTECTION_EXPENSE') continue;
+      const currency = investment.currency.toUpperCase();
+      const group = byCurrency.get(currency) ?? [];
+      group.push(investment);
+      byCurrency.set(currency, group);
+    }
+    const asOf = new Date();
+    return [...byCurrency].map(([currency, group]) => {
+      let totalContributed = 0;
+      let totalReceived = 0;
+      let currentValue = 0;
+      let missingCurrentValue = false;
+      const unresolvedInvestmentIds: number[] = [];
+      for (const investment of group) {
+        const investmentEvents = events.filter((event) => String(event.investmentId) === String(investment.id));
+        const cashFlows = resolveInvestmentCashTotals(
+          investmentEvents, investment.accountingTreatment, Number(investment.totalInvested ?? 0), asOf,
+        );
+        totalContributed += cashFlows.totalContributed;
+        totalReceived += cashFlows.totalReceived;
+        const closed = this.isClosedInvestment(investment);
+        const hasValue = closed || investment.accountingTreatment !== 'INSURANCE_SAVINGS' ||
+          this.getValueSourceKey(investment) === 'snapshot';
+        missingCurrentValue ||= !hasValue;
+        if (!closed && hasValue) currentValue += this.getEffectiveCurrentValue(investment);
+        const settlementRecorded = !closed || this.hasRecordedClosure(investment, investmentEvents, asOf);
+        if (!cashFlows.hasCapitalHistory || !hasValue || !settlementRecorded) {
+          unresolvedInvestmentIds.push(investment.id);
+        }
+      }
+      const profitLoss = unresolvedInvestmentIds.length > 0 ? null
+        : currentValue + totalReceived - totalContributed;
+      return {
+        currency,
+        scope: 'recorded_history' as const,
+        historyQuality: 'partial' as const,
+        investmentCount: group.length,
+        closedInvestmentCount: group.filter((investment) => this.isClosedInvestment(investment)).length,
+        totalContributed,
+        totalReceived,
+        currentValue: missingCurrentValue ? null : currentValue,
+        profitLoss,
+        returnPercentage: profitLoss != null && totalContributed > 0 ? profitLoss / totalContributed * 100 : null,
+        unresolvedInvestmentIds,
+      };
+    });
   }
 
   async findDetailShell(id: number, userId: number): Promise<InvestmentDetailResponseDto | null> {
@@ -1737,8 +1986,9 @@ export class InvestmentsService {
   }
 
   async update(id: number, updateInvestmentDto: UpdateInvestmentDto, userId: number) {
-    return this.prisma.$transaction(async (transaction) => {
-      const existingInvestment = await this.repository.findOne(id, userId);
+    return this.workflows.run(async (session) => {
+      const transaction = session.databaseTransaction;
+      const existingInvestment = await session.findInvestment(id, userId);
       if (!existingInvestment) {
         return null;
       }
@@ -1759,7 +2009,7 @@ export class InvestmentsService {
       await this.assertInvestmentCrudRules({
         ...existingInvestment,
         ...updateInvestmentDto,
-      }, userId);
+      }, userId, session);
 
       await this.assertTaxonomyOwnership(
         updateInvestmentDto.assetTaxonomyId ?? existingInvestment.assetTaxonomyId,
@@ -1776,9 +2026,7 @@ export class InvestmentsService {
       const updated = await this.repository.update(id, updateInvestmentDto, userId, transaction);
 
       if (updateInvestmentDto.recurringPlanUpdate) {
-        const plan = await transaction.investmentContributionPlan.findFirst({
-          where: { id: updateInvestmentDto.recurringPlanId ?? -1, investmentId: id },
-        });
+        const plan = await session.findPlan(updateInvestmentDto.recurringPlanId ?? -1, id);
         if (!plan) throw new BadRequestException('Recurring plan does not belong to this investment.');
         if (updateInvestmentDto.recurringPlanUpdate.investmentId != null && Number(updateInvestmentDto.recurringPlanUpdate.investmentId) !== id) {
           throw new BadRequestException('Recurring plans cannot be reassigned through investment edits.');
@@ -1807,7 +2055,7 @@ export class InvestmentsService {
       }
 
       return updated;
-    }, { isolationLevel: 'Serializable' });
+    });
   }
 
   async remove(id: number, userId: number) {
@@ -1817,6 +2065,10 @@ export class InvestmentsService {
     }
     if (String(existingInvestment.status || '').trim().toLowerCase() === 'closed') {
       throw new BadRequestException('Closed investments cannot be modified.');
+    }
+    const events = await this.investmentEventsService.findAllByInvestment(String(id));
+    if (events.some((event) => this.normalizeEventStatus(event.status) === 'CONFIRMED')) {
+      throw new BadRequestException('Investments with confirmed financial activity cannot be deleted. Correct the activity through its workflow or close the investment after settlement.');
     }
     return this.repository.delete(id, userId);
   }

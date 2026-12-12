@@ -162,14 +162,19 @@ vi.mock("./components/InvestmentFormDrawer", () => ({
     onClose,
     title,
     initialValues,
+    onManageTaxonomy,
+    taxonomyManagementOpen,
   }: {
     open: boolean;
     onSubmit: (values: Record<string, unknown>) => Promise<unknown>;
     onClose: () => void;
     title: string;
     initialValues: Record<string, unknown> | null;
+    onManageTaxonomy?: () => void;
+    taxonomyManagementOpen?: boolean;
   }) => {
     const [submitError, setSubmitError] = useState<string | null>(null);
+    const [bucketPickerOpen, setBucketPickerOpen] = useState(false);
     const submit = async (formValues: Record<string, unknown>) => {
       const error = await onSubmit(formValues);
       setSubmitError(typeof error === "string" ? error : null);
@@ -195,6 +200,10 @@ vi.mock("./components/InvestmentFormDrawer", () => ({
         <h2>{title}</h2>
         <p>Editing: {String(initialValues?.name ?? "new investment")}</p>
         {submitError ? <p>{submitError}</p> : null}
+        <button type="button" onClick={() => setBucketPickerOpen(true)}>Choose Bucket</button>
+        {bucketPickerOpen && !taxonomyManagementOpen ? (
+          <button type="button" onClick={onManageTaxonomy}>Manage Taxonomy</button>
+        ) : null}
         <button type="button" onClick={onClose}>
           Close investment form
         </button>
@@ -465,6 +474,15 @@ const resetMocks = () => {
   mocks.saveTaxonomy.mockReset();
   mocks.removeTaxonomy.mockReset();
   mocks.useHeaderAction.mockReset();
+};
+
+const openTaxonomyManagement = async (user: ReturnType<typeof userEvent.setup>) => {
+  mocks.reference.accounts = [{ id: 42, name: "Checking" }];
+  renderWithProviders(<Investments />);
+  expect(screen.queryByRole("button", { name: "Manage Taxonomy" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add Investment" }));
+  await user.click(screen.getByRole("button", { name: "Choose Bucket" }));
+  await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
 };
 
 describe("Investments", () => {
@@ -881,8 +899,7 @@ describe("Investments", () => {
     mocks.saveTaxonomy.mockResolvedValue({ id: "taxonomy-1", label: "Equities" });
     mocks.reference.reload.mockResolvedValue(undefined);
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Save taxonomy" }));
 
     await waitFor(() =>
@@ -903,8 +920,7 @@ describe("Investments", () => {
     mocks.saveTaxonomy.mockResolvedValue({ id: "taxonomy-1" });
     mocks.reference.reload.mockResolvedValue(undefined);
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Update taxonomy" }));
 
     await waitFor(() =>
@@ -923,8 +939,7 @@ describe("Investments", () => {
     const user = userEvent.setup();
     mocks.saveTaxonomy.mockRejectedValue(new Error("Taxonomy conflict"));
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Save taxonomy" }));
 
     expect(await screen.findByText("Taxonomy conflict")).toBeInTheDocument();
@@ -942,8 +957,7 @@ describe("Investments", () => {
     mocks.saveTaxonomy.mockRejectedValueOnce(new Error("Save failed"))
       .mockResolvedValueOnce({ id: "taxonomy-1" });
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Save taxonomy" }));
 
     expect(await screen.findByText("Save failed")).toBeInTheDocument();
@@ -965,8 +979,7 @@ describe("Investments", () => {
     mocks.removeTaxonomy.mockResolvedValue(undefined);
     mocks.reference.reload.mockResolvedValue(undefined);
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Delete taxonomy" }));
 
     await waitFor(() =>
@@ -986,8 +999,7 @@ describe("Investments", () => {
     );
     mocks.removeTaxonomy.mockRejectedValue(new Error("Taxonomy is in use"));
 
-    renderWithProviders(<Investments />);
-    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    await openTaxonomyManagement(user);
     await user.click(screen.getByRole("button", { name: "Delete taxonomy" }));
 
     await waitFor(() =>

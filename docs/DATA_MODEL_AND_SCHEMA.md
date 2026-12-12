@@ -28,6 +28,7 @@ Current core models:
 - AppMetaConfigRef
 - InvestmentAssetTaxonomy
 - InvestmentEvent
+- InvestmentBenefit
 - InvestmentContributionPlan
 - ValuationSnapshot
 
@@ -39,7 +40,8 @@ Current core models:
 - Goal is optionally linked from transactions.
 - FinancialAccount can be source/destination for transactions and is the optional primary account on an investment (`investment.accountId`); it does not directly fund investment events or contribution plans.
 - `AppMetaConfigRef` is a self-referencing, shared reference table (`module`/`configType`/`parentId`) that is the source of truth for investment `assetType`/`assetCategory` classification; `investment.assetTypeMetaId`/`assetCategoryMetaId` are required FKs into it.
-- Investment can reference primary account, required asset type/category meta refs, and optional taxonomy, and owns events, plans, snapshots.
+- Investment can reference primary account, required asset type/category meta refs, and optional taxonomy, and owns events, plans, snapshots and benefits.
+- `Investment.closingBenefitId` is a nullable unique FK to `InvestmentBenefit.id`, separate from the benefit's owning `investmentId`. It identifies final settlement evidence and uses restricted deletion.
 - Asset taxonomy is hierarchical (`parentId` self-reference), tenant-scoped by user, and remains an optional organizational bucket; it can carry optional `defaultAssetTypeMetaId`/`defaultAssetCategoryMetaId` hints into `AppMetaConfigRef` but is never the authoritative source of asset classification.
 - Transaction and investment event have a one-way optional link: `investment_event.linkedTransactionId` (unique) references `transaction.id`; there is no reverse FK on transaction.
 - Investment events support recurring orchestration fields (`recurringPlanId`, `dueDate`, `status`, `eventSource`, `sequenceNumber`).
@@ -108,7 +110,56 @@ Provider mode does not change schema shape:
 - `mock` returns mock adapter data using schema-compatible records.
 - `postgres` and `supabase` both use Prisma over PostgreSQL.
 
-This guarantees API contract consistency regardless of provider mode.
+Adapters preserve the feature-facing record contracts. Investment-related mock adapters share process-local live financial stores; correction and valuation operations use synchronous rollback-protected mutations across those stores. Investment creation/update and cash-entry orchestration use a provider-selected financial workflow session: serializable Prisma transactions in database modes, or isolated staged stores in mock mode. Failed mock workflows publish no partial writes; conflicting concurrent edits are rejected. Mock atomicity is not durable storage or cross-process isolation, and does not copy data between providers.
+
+## Investment Closure Evidence
+
+`Investment.closedAt` and `Investment.closingBenefitId` are nullable. New
+benefit-driven closures persist the latest actual settlement component date and
+the final received benefit atomically with zero remaining value and paused plans.
+The unique final-benefit foreign key uses restricted deletion so settlement
+evidence cannot be silently removed. Closure cannot be future-dated or precede
+confirmed activity. These fields are controlled by settlement commands, not
+investment-edit inputs.
+
+Existing closed rows remain null: `lastValuationAt` is not reliable closure
+evidence and is not used to backfill them. Closed performance is unavailable
+without explicit closure evidence and capital events; recorded receipts remain
+available. Lifetime analytics separate currencies and exclude closed holdings
+from current wealth and allocation. Their history coverage is partial, not a
+claim that every prior cash flow is known.
+
+For existing databases, apply `server/prisma/sql/add_investment_closure_metadata.sql`
+before deploying the updated Prisma client. The upgrade adds nullable columns,
+a unique index and a foreign key only; it performs no historical data backfill.
+The fresh baseline schema includes the same additions. This upgrade has been
+prepared but not executed as part of the implementation.
+
+The new date column is `TIMESTAMP(3)` (without time zone), matching the new Prisma
+`DateTime` field and the standalone upgrade; it does not change older timestamp
+columns. Apply this upgrade once to an existing database lacking the columns,
+with separate deployment approval, then regenerate the Prisma client and rebuild.
+Do not run the fresh baseline over an existing database as an upgrade. Mock mode
+requires no SQL execution.
+
+## Investment Financial Data Semantics
+
+- `totalInvested` retains its legacy net-capital meaning for ordinary investments;
+  it is not the gross-return denominator and may be negative after profit payouts.
+- Summary `totalContributed` and `totalReceived`, period opening/receipt fields,
+  maturity coverage counts and `lifetimePerformance` are derived response fields,
+  not new persisted columns.
+- Confirmed withdrawals and benefit receipts are external receipts; retained
+  income remains inside the investment. Expected benefits/plans are not balances.
+- Valuations accept zero. Funding adjustments change the derived current estimate,
+  not the original snapshot; future facts are excluded from current calculations.
+- New withdrawals use `INVESTMENT` transactions. Old income-classified withdrawals
+  and stale stored investment values are not bulk-rewritten by the closure upgrade.
+  Derived values refresh on subsequent activity or valuation writes.
+
+See the [API contract changes](./ARCHITECTURE.md#investment-api-contract-changes)
+and [implemented behavior](./INDEX.md#aggregate-investment-performance) for
+response nullability, history coverage and calculation scope.
 
 ## Sync Checklist For Schema Changes
 

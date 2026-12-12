@@ -1,11 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { InvestmentBenefitStatus } from '@prisma/client';
+import { InvestmentBenefitStatus, InvestmentEventType, TransactionType } from '@prisma/client';
 import { InvestmentRepository } from '../investments/repositories/investment.repository';
 import { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 import { CreateInvestmentBenefitDto } from './dto/create-investment-benefit.dto';
 import { UpdateInvestmentBenefitDto } from './dto/update-investment-benefit.dto';
-import { QuickRealizeInvestmentBenefitDto, RealizeInvestmentBenefitDto } from './dto/realize-investment-benefit.dto';
+import { BENEFIT_REALIZATION_EVENT_TYPES, InvestmentBenefitRealizationComponentDto, QuickRealizeInvestmentBenefitDto, RealizeInvestmentBenefitDto } from './dto/realize-investment-benefit.dto';
 import { BenefitRepository } from './repositories/benefit.repository';
+import { assertBenefitDeletable, assertBenefitUpdate } from './benefit-mutation';
+import { parseRequiredDateInput } from '../common/utils/date-input';
 
 @Injectable()
 export class InvestmentBenefitsService {
@@ -53,14 +55,15 @@ export class InvestmentBenefitsService {
     const existing = await this.findOne(id, investmentId, userId);
     await this.assertOpenInvestment(investmentId, userId);
     if (data.amount !== undefined) this.assertValidAmount(data.amount);
-    this.assertStatusTransition(existing.status, data.status);
+    assertBenefitUpdate(existing, data);
     await this.assertDestinationAccount(data.destinationAccountId, userId);
     return this.repository.update(id, data);
   }
 
   async remove(id: string, investmentId: string, userId: number) {
-    await this.findOne(id, investmentId, userId);
+    const existing = await this.findOne(id, investmentId, userId);
     await this.assertOpenInvestment(investmentId, userId);
+    assertBenefitDeletable(existing.status);
     return this.repository.delete(id);
   }
 
@@ -73,17 +76,23 @@ export class InvestmentBenefitsService {
       data.components,
       data.benefitAmount ?? benefit.amount,
     );
-    await this.assertRealizationDestinationAccounts(data, userId, investment.currency);
-    await this.assertDestinationAccount(investment.accountId, userId, investment.currency);
+    for (const component of data.components) {
+      this.assertRealizationComponent(component);
+      this.assertReceiptDate(component.eventDate ?? data.benefitDate ?? benefit.benefitDate);
+    }
+    await this.assertRealizationDestinationAccounts(
+      data, userId, investment.currency, investment.accountId, benefit.destinationAccountId,
+    );
     return this.repository.realize(id, investmentId, userId, data);
   }
 
   async quickRealize(investmentId: string, data: QuickRealizeInvestmentBenefitDto, userId: number) {
     const investment = await this.assertOpenInvestment(investmentId, userId);
     this.assertValidAmount(data.amount);
-    await this.assertRealizationDestinationAccounts(data, userId, investment.currency);
-    await this.assertDestinationAccount(investment.accountId, userId, investment.currency);
-    return this.repository.quickRealize(investmentId, userId, data);
+    this.assertRealizationComponent(data);
+    const eventDate = this.assertReceiptDate(data.eventDate ?? new Date()).toISOString();
+    await this.assertRealizationDestinationAccounts(data, userId, investment.currency, investment.accountId);
+    return this.repository.quickRealize(investmentId, userId, { ...data, eventDate });
   }
 
   private async assertOwnedInvestment(investmentId: string, userId: number) {
@@ -113,32 +122,63 @@ export class InvestmentBenefitsService {
     data: RealizeInvestmentBenefitDto | QuickRealizeInvestmentBenefitDto,
     userId: number,
     currency: string,
+    investmentAccountId: number | null | undefined,
+    storedDestinationAccountId?: number | null,
   ) {
+    const components = 'components' in data ? data.components : [data];
+    const benefitDestinationAccountId = data.destinationAccountId !== undefined
+      ? data.destinationAccountId
+      : storedDestinationAccountId;
     const destinationAccountIds = [
-      ...('components' in data
-        ? data.components.flatMap((component) => [component.transaction?.sourceAccountId, component.transaction?.destinationAccountId])
-        : [data.transaction?.sourceAccountId, data.transaction?.destinationAccountId]),
+      ...components.map((component) => component.transaction?.destinationAccountId),
       ...('destinationAccountId' in data ? [data.destinationAccountId] : []),
     ];
+
+    for (const component of components) {
+      if (!component.transaction) continue;
+      const destinationAccountId = component.transaction.destinationAccountId
+        ?? benefitDestinationAccountId
+        ?? investmentAccountId;
+      if (destinationAccountId == null) {
+        throw new BadRequestException('Benefit payout transactions require a destination account.');
+      }
+      destinationAccountIds.push(destinationAccountId);
+    }
 
     for (const destinationAccountId of destinationAccountIds) {
       await this.assertDestinationAccount(destinationAccountId, userId, currency);
     }
   }
 
-  private assertValidAmount(amount: number) {
-    if (!Number.isFinite(amount) || amount < 0) {
-      throw new BadRequestException('Benefit amount must be a non-negative number.');
+  private assertRealizationComponent(component: InvestmentBenefitRealizationComponentDto) {
+    if (!BENEFIT_REALIZATION_EVENT_TYPES.includes(component.eventType)) {
+      throw new BadRequestException('Benefit realization only supports benefit receipts, principal withdrawals or retained income credits.');
+    }
+    if (component.transaction?.type != null && component.transaction.type !== TransactionType.INVESTMENT) {
+      throw new BadRequestException('Benefit payout transactions must use the INVESTMENT type.');
+    }
+    if (component.transaction?.sourceAccountId != null) {
+      throw new BadRequestException('Benefit payout transactions cannot debit a source account.');
+    }
+    if (component.transaction?.goalId != null) {
+      throw new BadRequestException('Benefit payout transactions cannot be linked to a goal. Receiving invested funds is not a new goal contribution.');
+    }
+    if (component.eventType === InvestmentEventType.INCOME_CREDIT && component.transaction) {
+      throw new BadRequestException('Retained income credits cannot create an external bank transaction.');
     }
   }
 
-  private assertStatusTransition(current: InvestmentBenefitStatus, next?: InvestmentBenefitStatus) {
-    if (next === undefined || next === current) return;
-    if (current !== InvestmentBenefitStatus.EXPECTED) {
-      throw new BadRequestException('Only expected benefits can change status.');
+  private assertReceiptDate(value: string | Date): Date {
+    const date = parseRequiredDateInput(value, 'eventDate');
+    if (date.getTime() > Date.now()) {
+      throw new BadRequestException('Actual benefit receipt date cannot be in the future.');
     }
-    if (next !== InvestmentBenefitStatus.RECEIVED && next !== InvestmentBenefitStatus.CANCELLED) {
-      throw new BadRequestException('Expected benefits can only be marked received or cancelled.');
+    return date;
+  }
+
+  private assertValidAmount(amount: number) {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new BadRequestException('Benefit amount must be a non-negative number.');
     }
   }
 

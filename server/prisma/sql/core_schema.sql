@@ -625,6 +625,8 @@ CREATE TABLE public.investments (
     "currentValue" double precision DEFAULT 0 NOT NULL,
     "currentValueSource" text,
     "lastValuationAt" timestamp with time zone,
+    "closedAt" timestamp(3),
+    "closingBenefitId" integer,
     "insuranceCover" double precision,
     "contributionMode" public."InvestmentContributionMode" DEFAULT 'ONE_TIME'::public."InvestmentContributionMode" NOT NULL,
     notes text,
@@ -1140,6 +1142,8 @@ CREATE INDEX investment_events_status_idx ON public.investment_events USING btre
 
 CREATE INDEX "investments_accountId_idx" ON public.investments USING btree ("accountId");
 
+CREATE UNIQUE INDEX "investments_closingBenefitId_key" ON public.investments USING btree ("closingBenefitId");
+
 
 --
 -- TOC entry 3802 (class 1259 OID 2899266)
@@ -1363,6 +1367,9 @@ ALTER TABLE ONLY public.investment_asset_taxonomy
 
 ALTER TABLE ONLY public.investment_benefits
     ADD CONSTRAINT "investment_benefits_investmentId_fkey" FOREIGN KEY ("investmentId") REFERENCES public.investments(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.investments
+    ADD CONSTRAINT "investments_closingBenefitId_fkey" FOREIGN KEY ("closingBenefitId") REFERENCES public.investment_benefits(id) ON UPDATE CASCADE ON DELETE RESTRICT;
 
 
 --

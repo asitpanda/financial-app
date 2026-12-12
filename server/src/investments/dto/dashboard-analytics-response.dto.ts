@@ -81,13 +81,19 @@ export class InvestmentDashboardSummaryDto {
   @ApiProperty()
   totalCurrentValueFromInsuranceSavings: number;
 
-  // Upcoming maturity within 90 days: INVESTMENT maturity only.
-  @ApiProperty()
+  // Recorded expected maturity benefits within 90 days: INVESTMENT only.
+  @ApiProperty({ description: 'Recorded EXPECTED maturity benefit amounts due today through day 90 for active/matured ordinary investments; excludes date-only reminders.' })
   upcomingMaturity: number;
 
-  // Upcoming maturity/benefits within 90 days: INSURANCE_SAVINGS maturity benefits only.
-  @ApiProperty()
+  // Recorded expected maturity benefits within 90 days: INSURANCE_SAVINGS only.
+  @ApiProperty({ description: 'Recorded EXPECTED maturity benefit amounts due today through day 90 for active/matured savings-linked insurance.' })
   upcomingMaturityFromInsuranceSavings: number;
+
+  @ApiProperty({ description: 'Count of recorded expected maturity benefits included in the maturity totals, including zero amounts.' })
+  upcomingMaturityRecordedCount: number;
+
+  @ApiProperty({ description: 'Count of eligible date-only maturity reminders without recorded amounts; excluded from monetary totals.' })
+  upcomingMaturityUnrecordedCount: number;
 
   // Total insurance cover: both INSURANCE_SAVINGS and PROTECTION_EXPENSE.
   @ApiProperty()

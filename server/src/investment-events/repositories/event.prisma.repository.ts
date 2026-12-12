@@ -8,6 +8,7 @@ import { IEventDataSourcePort } from './event.datasource.port';
 import { parseOptionalDateInput, parseRequiredDateInput } from '../../common/utils/date-input';
 import { syncInvestmentDerivedValues } from '../../investments/repositories/investment-valuation';
 import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
+import { RecurringScheduleCalculator } from '../../investment-contribution-plans/recurring-schedule-calculator.service';
 
 const normalizeNullableNumber = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? null : Number(value);
@@ -59,7 +60,7 @@ const toNumber = (value: unknown): number | null => {
   return Number.isFinite(casted) ? casted : null;
 };
 
-const mapEventOutput = (event: PrismaInvestmentEventRow): InvestmentEventRecord => ({
+export const mapEventOutput = (event: PrismaInvestmentEventRow): InvestmentEventRecord => ({
   ...event,
   linkedBenefitId: event.linkedBenefitId ?? null,
   amount: toNumber(event.amount),
@@ -194,7 +195,6 @@ export class EventPrismaRepository implements IEventDataSourcePort {
 
       for (const investmentId of investmentIds) {
         await syncInvestmentDerivedValues(tx, investmentId);
-        await this.assertPrincipalBalance(tx, investmentId);
       }
 
       const linkedBenefitId =
@@ -210,7 +210,32 @@ export class EventPrismaRepository implements IEventDataSourcePort {
     await this.prisma.$transaction(async (tx) => {
       const existing = await tx.investmentEvent.findUnique({
         where: { id: Number(id) },
+        include: { recurringPlan: true, investment: { select: { status: true } } },
       });
+
+      if (existing?.linkedBenefitId != null || existing?.investment.status.toLowerCase() === 'closed') {
+        throw new BadRequestException('Benefit activity and closed investments cannot be changed through activity deletion.');
+      }
+      if (existing?.recurringPlanId != null) {
+        const plan = existing.recurringPlan;
+        if (!plan || plan.investmentId !== existing.investmentId || !existing.dueDate ||
+          existing.status !== 'CONFIRMED' ||
+          (existing.eventType !== 'CONTRIBUTION' && existing.eventType !== 'PREMIUM')) {
+          throw new BadRequestException('Only a confirmed scheduled payment with a valid plan and due date can be reopened.');
+        }
+        const scheduledDate = new RecurringScheduleCalculator().firstUnsettledDueDate({
+          ...plan, referenceDate: existing.dueDate,
+        }, []);
+        if (!scheduledDate || scheduledDate.getTime() !== existing.dueDate.getTime()) {
+          throw new BadRequestException('This historical due date no longer matches the plan schedule. Correct the activity instead of deleting it.');
+        }
+        if (!plan.nextDueDate || existing.dueDate < plan.nextDueDate) {
+          await tx.investmentContributionPlan.update({
+            where: { id: plan.id },
+            data: { nextDueDate: existing.dueDate },
+          });
+        }
+      }
 
       await tx.investmentEvent.delete({
         where: { id: Number(id) },
@@ -226,8 +251,8 @@ export class EventPrismaRepository implements IEventDataSourcePort {
 
       if (existing?.investmentId) {
         await syncInvestmentDerivedValues(tx, existing.investmentId);
-        await this.assertPrincipalBalance(tx, existing.investmentId);
       }
+
     }, { isolationLevel: 'Serializable' });
   }
 
@@ -245,13 +270,6 @@ export class EventPrismaRepository implements IEventDataSourcePort {
       resolveGoalTransactionDelta({ type: transaction.type, amount: previousAmount }, goal.trackingMode);
     if (delta === 0) return;
     await tx.goal.update({ where: { id: goal.id }, data: { currentAmount: { increment: delta } } });
-  }
-
-  private async assertPrincipalBalance(tx: Prisma.TransactionClient, investmentId: number) {
-    const investment = await tx.investment.findUnique({ where: { id: investmentId } });
-    if (Number(investment?.totalInvested ?? 0) < 0) {
-      throw new BadRequestException('This correction would leave withdrawals greater than invested principal.');
-    }
   }
 
   private async assertAccountBalance(tx: Prisma.TransactionClient, accountId: number) {

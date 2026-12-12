@@ -16,6 +16,7 @@ export interface IContributionPlanDataSourcePort {
   findAllByUser(userId: number): Promise<InvestmentContributionPlanRecord[]>;
   findAllActiveByUser(userId: number): Promise<InvestmentContributionPlanRecord[]>;
   findOne(id: string, transaction?: Prisma.TransactionClient): Promise<InvestmentContributionPlanRecord | null>;
+  advanceNextDueDate(id: string, transaction?: Prisma.TransactionClient): Promise<InvestmentContributionPlanRecord | null>;
   update(id: string, data: ContributionPlanUpdateInput, transaction?: Prisma.TransactionClient): Promise<InvestmentContributionPlanRecord | null>;
   delete(id: string): Promise<void>;
   findActiveByInvestment(investmentId: string): Promise<InvestmentContributionPlanRecord | null>;

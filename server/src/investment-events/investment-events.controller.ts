@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { InvestmentEventsService } from './investment-events.service';
 import { CreateInvestmentEventDto } from './dto/create-investment-event.dto';
 import { UpdateInvestmentEventDto } from './dto/update-investment-event.dto';
@@ -41,6 +41,7 @@ export class InvestmentEventsController {
   }
 
   @Patch('investments/:investmentId/events/:eventId')
+  @ApiOperation({ summary: 'Correct investment activity', description: 'Amount, date and notes corrections synchronize linked cash, goal progress and derived values atomically. Recurring payment corrections do not change the plan template. Benefit-owned activity cannot be corrected independently.' })
   async update(
     @Param('investmentId', ParseIntPipe) investmentId: number,
     @Param('eventId', ParseIntPipe) eventId: number,
@@ -54,6 +55,7 @@ export class InvestmentEventsController {
   }
 
   @Delete('investments/:investmentId/events/:eventId')
+  @ApiOperation({ summary: 'Delete investment activity', description: 'Reverses eligible linked cash and goal effects atomically. Confirmed scheduled contributions/premiums with a valid original due date can reopen that occurrence, preserving plan status and other settled occurrences. Benefit-owned activity cannot be deleted independently.' })
   async remove(
     @Param('investmentId', ParseIntPipe) _investmentId: number,
     @Param('eventId', ParseIntPipe) eventId: number,

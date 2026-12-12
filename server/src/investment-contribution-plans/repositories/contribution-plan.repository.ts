@@ -42,6 +42,10 @@ export class ContributionPlanRepository {
     return this.dataSource.findOne(id, transaction);
   }
 
+  async advanceNextDueDate(id: string, transaction?: Prisma.TransactionClient): Promise<InvestmentContributionPlanRecord | null> {
+    return this.dataSource.advanceNextDueDate(id, transaction);
+  }
+
   async update(
     id: string,
     data: ContributionPlanUpdateInput,

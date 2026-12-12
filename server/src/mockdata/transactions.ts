@@ -1,5 +1,6 @@
 import { dateFromBaseDate } from './shared';
 import type { TransactionRecord } from './types';
+import { createMockStore } from './mock-unit-of-work';
 
 const baseDate = new Date();
 
@@ -337,4 +338,4 @@ export const mockTransactionsData: TransactionRecord[] = [
 ];
 
 // Shared live mutable store so other mock repositories (e.g. financial-accounts) see runtime writes
-export const mockTransactionsStore: TransactionRecord[] = [...mockTransactionsData];
+export const mockTransactionsStore: TransactionRecord[] = createMockStore(mockTransactionsData);

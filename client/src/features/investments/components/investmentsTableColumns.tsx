@@ -89,25 +89,39 @@ export const getInvestmentsTableColumns = ({
       headerName: "Current Value",
       flex: 1,
       minWidth: 170,
-      renderCell: ({ row }) => (
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 0.5,
-            height: "100%",
-            justifyContent: "center",
-            py: 1,
-          }}
-        >
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>
-            {formatCurrency(row.currentValue || 0, row.currency)}
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {`Invested ${formatCurrency(row.totalInvested || 0, row.currency)}`}
-          </Typography>
-        </Box>
-      ),
+      renderCell: ({ row }) => {
+        const hasCurrentValue =
+          row.accountingTreatment !== "PROTECTION_EXPENSE" &&
+          !(
+            row.accountingTreatment === "INSURANCE_SAVINGS" &&
+            row.currentValueSource === "invested"
+          ) &&
+          row.currentValue != null;
+
+        return (
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 0.5,
+              height: "100%",
+              justifyContent: "center",
+              py: 1,
+            }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 700 }}>
+              {row.accountingTreatment === "PROTECTION_EXPENSE"
+                ? "Not applicable"
+                : hasCurrentValue && row.currentValue != null
+                  ? formatCurrency(row.currentValue, row.currency)
+                  : "Not recorded"}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {`Invested ${formatCurrency(row.totalInvested || 0, row.currency)}`}
+            </Typography>
+          </Box>
+        );
+      },
     },
     {
       field: "gainLoss",
@@ -163,6 +177,33 @@ export const getInvestmentsTableColumns = ({
       minWidth: 190,
       sortable: false,
       renderCell: ({ row }) => {
+        const hasCurrentValue =
+          row.accountingTreatment !== "PROTECTION_EXPENSE" &&
+          !(
+            row.accountingTreatment === "INSURANCE_SAVINGS" &&
+            row.currentValueSource === "invested"
+          ) &&
+          row.currentValue != null;
+        const valuationStatus =
+          row.accountingTreatment === "PROTECTION_EXPENSE"
+            ? "No investment value"
+            : row.accountingTreatment === "INSURANCE_SAVINGS" &&
+                row.currentValueSource === "invested"
+              ? "Policy value not recorded"
+              : ["snapshot", "valuation_snapshot"].includes(String(row.currentValueSource)) &&
+              hasCurrentValue
+                ? `Observed · valued ${row.lastValuationAt ? formatDate(row.lastValuationAt) : "date unavailable"}`
+                : ["snapshot", "valuation_snapshot"].includes(String(row.currentValueSource))
+                  ? "Observed · value not recorded"
+                  : ["estimated", "manual"].includes(String(row.currentValueSource)) &&
+                hasCurrentValue
+                  ? `Estimated${row.lastValuationAt ? ` · valued ${formatDate(row.lastValuationAt)}` : ""}`
+              : row.currentValueSource === "invested" && hasCurrentValue
+                    ? "Estimated from contributed capital"
+                : row.lastValuationAt && hasCurrentValue
+                      ? `Valued ${formatDate(row.lastValuationAt)}`
+                      : "No valuation recorded";
+
         return (
           <Box
             sx={{
@@ -184,9 +225,7 @@ export const getInvestmentsTableColumns = ({
               />
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {row.lastValuationAt
-                ? `Valued ${formatDate(row.lastValuationAt)}`
-                : "No valuation recorded"}
+              {valuationStatus}
             </Typography>
           </Box>
         );

@@ -27,19 +27,18 @@ export default function Sidebar({ onNavigate, children, activeRoute }: SidebarPr
   const { logout } = useAuth();
   const [mini, setMini] = useState(false);
   const drawerWidth = mini ? 60 : 240;
-  const contentOffset = mini ? drawerWidth : Math.max(drawerWidth - 50, 0);
 
   const handleLogout = () => {
     logout();
   };
 
   return (
-    <Box sx={{ display: "flex", height: "100vh", bgcolor: "background.default" }}>
+    <Box sx={{ display: "flex", height: "100vh", overflow: "hidden", bgcolor: "background.default" }}>
       <Drawer
         variant="permanent"
         anchor="left"
         sx={{
-          width: contentOffset,
+          width: drawerWidth,
           flexShrink: 0,
           transition: "width 0.2s",
         }}
@@ -181,13 +180,10 @@ export default function Sidebar({ onNavigate, children, activeRoute }: SidebarPr
         </Box>
       </Drawer>
       <Box
-        component="main"
         sx={{
           flexGrow: 1,
           minWidth: 0,
-          pl: 2,
-          pr: 2,
-          pb: 2,
+          minHeight: 0,
           height: "100%",
           display: "flex",
           flexDirection: "column",

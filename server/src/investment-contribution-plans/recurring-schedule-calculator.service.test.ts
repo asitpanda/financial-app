@@ -58,6 +58,18 @@ describe('RecurringScheduleCalculator', () => {
       expect(dates(result)).toEqual(['2026-01-01', '2026-01-02', '2026-01-03']);
     });
 
+    it('returns only occurrences inside the requested date range', () => {
+      const result = calculator.calculateDueDates({
+        anchorDate: '2026-01-31',
+        cadenceUnit: 'month',
+        cadenceInterval: 1,
+        startDate: '2026-03-01',
+        cutoffDate: '2026-05-01',
+      });
+
+      expect(dates(result)).toEqual(['2026-03-31', '2026-04-30']);
+    });
+
     it('returns no dates when the plan ends before its anchor', () => {
       expect(
         calculator.calculateDueDates({

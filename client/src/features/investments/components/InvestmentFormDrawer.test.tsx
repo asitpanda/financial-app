@@ -1,8 +1,73 @@
 import { describe, expect, it, vi } from "vitest";
+import { waitFor } from "@testing-library/react";
 import { renderWithProviders, screen, userEvent } from "../../../test/test-utils";
 import InvestmentFormDrawer from "./InvestmentFormDrawer";
 
 describe("InvestmentFormDrawer", () => {
+  it("blocks submission when management removes the draft's selected bucket", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const props = {
+      open: true,
+      onClose: vi.fn(),
+      onSubmit,
+      initialValues: {
+        id: "investment-1",
+        accountId: 7,
+        name: "Index Fund",
+        assetType: "ETF",
+        assetCategory: "Equity",
+        type: "ETF",
+        category: "Equity",
+        assetTaxonomyId: "bucket-1",
+        institution: "Example Brokerage",
+        totalInvested: 2500,
+        currentValue: 2750,
+        startDate: "2026-01-02",
+        status: "active",
+        currency: "INR",
+      } as never,
+      accounts: [{ id: 7, name: "Investment Account", currency: "INR" }],
+    };
+    const { rerender } = renderWithProviders(<InvestmentFormDrawer {...props} taxonomyNodes={[
+      { id: "bucket-1", label: "Equity", parentId: null, level: 1, isActive: true } as never,
+    ]} />);
+
+    rerender(<InvestmentFormDrawer {...props} taxonomyNodes={[]} />);
+    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Selected bucket is no longer available. Choose another bucket.");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Investment Name")).toHaveValue("Index Fund");
+  });
+
+  it("opens taxonomy management from an empty bucket picker and preserves the investment draft when returning", async () => {
+    const user = userEvent.setup();
+    const onManageTaxonomy = vi.fn();
+    const props = {
+      open: true,
+      onClose: vi.fn(),
+      onSubmit: vi.fn(),
+      onManageTaxonomy,
+    };
+    const { rerender } = renderWithProviders(<InvestmentFormDrawer {...props} />);
+    await user.type(screen.getByLabelText("Investment Name"), "Draft investment");
+    expect(screen.getByRole("button", { name: "Choose Bucket" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Choose Bucket" }));
+    await user.click(screen.getByRole("button", { name: "Manage Taxonomy" }));
+    expect(onManageTaxonomy).toHaveBeenCalledOnce();
+
+    rerender(<InvestmentFormDrawer {...props} taxonomyManagementOpen />);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Select Taxonomy Bucket" })).not.toBeInTheDocument());
+    rerender(<InvestmentFormDrawer {...props} taxonomyNodes={[{
+      id: 1, label: "New Bucket", level: 1, parentId: null, isActive: true,
+    } as never]} />);
+    expect(await screen.findByRole("heading", { name: "Select Taxonomy Bucket" })).toBeInTheDocument();
+    expect(screen.getByText("New Bucket")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    expect(await screen.findByLabelText("Investment Name")).toHaveValue("Draft investment");
+  });
+
   it("blocks submission and shows required investment fields", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

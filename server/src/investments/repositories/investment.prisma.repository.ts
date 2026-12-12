@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import type { InvestmentListQuery, InvestmentRecord } from '../investment.types';
@@ -40,6 +40,8 @@ const mapInvestmentOutput = (investment: PrismaInvestmentRow): InvestmentRecord 
   currentValue: investment.currentValue,
   currentValueSource: investment.currentValueSource,
   lastValuationAt: investment.lastValuationAt,
+  closedAt: investment.closedAt ?? null,
+  closingBenefitId: investment.closingBenefitId ?? null,
   insuranceCover: investment.insuranceCover,
   contributionMode: investment.contributionMode,
   notes: investment.notes,
@@ -330,9 +332,9 @@ export class InvestmentPrismaRepository implements IInvestmentDataSourcePort {
     return investments.map(mapInvestmentOutput);
   }
 
-  async findOne(id: number, userId: number): Promise<InvestmentRecord | null> {
+  async findOne(id: number, userId: number, transaction?: Prisma.TransactionClient): Promise<InvestmentRecord | null> {
     await this.repairNullMetaIdsIfNeeded();
-    const prismaClient = this.prisma as any;
+    const prismaClient = transaction ?? this.prisma;
 
     const investment = await prismaClient.investment.findFirst({
       where: { id, userId },
@@ -426,16 +428,21 @@ export class InvestmentPrismaRepository implements IInvestmentDataSourcePort {
 
   async delete(id: number, userId: number): Promise<void> {
     await this.repairNullMetaIdsIfNeeded();
-    const prismaClient = this.prisma as any;
-
-    const existing = await prismaClient.investment.findFirst({
-      where: { id, userId },
-    });
-
-    if (!existing) return;
-
-    await prismaClient.investment.delete({
-      where: { id },
-    });
+    await this.prisma.$transaction(async (transaction) => {
+      const existing = await transaction.investment.findFirst({
+        where: { id, userId },
+      });
+      if (!existing) return;
+      if (existing.status.trim().toLowerCase() === 'closed') {
+        throw new BadRequestException('Closed investments cannot be modified.');
+      }
+      const confirmedActivityCount = await transaction.investmentEvent.count({
+        where: { investmentId: id, status: 'CONFIRMED' },
+      });
+      if (confirmedActivityCount > 0) {
+        throw new BadRequestException('Investments with confirmed financial activity cannot be deleted. Correct the activity through its workflow or close the investment after settlement.');
+      }
+      await transaction.investment.delete({ where: { id } });
+    }, { isolationLevel: 'Serializable' });
   }
 }

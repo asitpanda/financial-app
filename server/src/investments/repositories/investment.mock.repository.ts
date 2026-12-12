@@ -1,77 +1,24 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { InvestmentListQuery, InvestmentRecord } from '../investment.types';
 import { CreateInvestmentDto } from '../dto/create-investment.dto';
 import { UpdateInvestmentDto } from '../dto/update-investment.dto';
 import { IInvestmentDataSourcePort } from './investment.datasource.port';
 import { getListOffset } from '../../common/listing/listing.utils';
-import { mockInvestmentsData } from '../../mockdata';
-
-let mockInvestments = [...mockInvestmentsData];
+import { mockInvestmentsStore as mockInvestments, mockInvestmentEventsStore, mockContributionPlansStore, mockBenefitsStore, mockValuationSnapshotsStore, withMockFinancialTransaction } from '../../mockdata/financial-state';
+import { mockInvestmentMetadata } from '../../mockdata/investmentMetadata';
 
 const normalizeDate = (value?: string | Date | null) => (value ? new Date(value) : null);
 const nextInvestmentId = () => (mockInvestments.length ? Math.max(...mockInvestments.map((investment) => investment.id)) + 1 : 1);
 const normalizeNullableNumber = (value?: string | number | null) =>
   value === undefined || value === null || value === '' ? null : Number(value);
 
-const ASSET_TYPE_META_ID_BY_CODE: Record<string, number> = {
-  DEPOSIT: 1,
-  EQUITY: 2,
-  DEBT: 3,
-  RETIREMENT: 4,
-  INSURANCE: 5,
-  COMMODITY: 6,
-  REAL_ESTATE: 7,
-  ALTERNATIVE: 8,
+const ASSET_TYPE_META_ID_BY_CODE = Object.fromEntries(mockInvestmentMetadata.map((type) => [type.code, type.id]));
+const categories = mockInvestmentMetadata.flatMap((type) => type.categories);
+const ASSET_CATEGORY_META_ID_BY_CODE = Object.fromEntries(categories.map((category) => [category.code, category.id]));
+const resolveMockAccountingTreatment = (assetCategory: string) => {
+  const treatment = categories.find((category) => category.code === assetCategory)?.accountingTreatment;
+  return treatment === 'INSURANCE_SAVINGS' || treatment === 'PROTECTION_EXPENSE' ? treatment : 'INVESTMENT';
 };
-
-const ASSET_CATEGORY_META_ID_BY_CODE: Record<string, number> = {
-  BANK_DEPOSIT: 9,
-  FIXED_DEPOSIT: 10,
-  RECURRING_DEPOSIT: 11,
-  STOCK: 12,
-  MUTUAL_FUND: 13,
-  ETF: 14,
-  INDEX_FUND: 15,
-  BOND: 16,
-  DEBT_MUTUAL_FUND: 17,
-  GOVERNMENT_SECURITY: 18,
-  PPF: 19,
-  NPS: 20,
-  EPF: 21,
-  PENSION_PLAN: 22,
-  LIFE_INSURANCE: 23,
-  ULIP: 24,
-  HEALTH_INSURANCE: 25,
-  GOLD: 26,
-  SILVER: 27,
-  COMMODITY_FUND: 28,
-  PROPERTY: 29,
-  REIT: 30,
-  LAND: 31,
-  CRYPTO: 32,
-  PRIVATE_EQUITY: 33,
-  COLLECTIBLE: 34,
-  OTHER_ALTERNATIVE: 35,
-  LIC_MONEY_BACK: 36,
-  ENDOWMENT: 37,
-  TERM_INSURANCE: 38,
-  RETURN_OF_PREMIUM_TERM: 39,
-  SSY: 40,
-};
-
-// Mirrors the accountingTreatment defaults seeded in core_schema.sql; category default, not a per-product override.
-const ACCOUNTING_TREATMENT_BY_CATEGORY_CODE: Record<string, 'INVESTMENT' | 'INSURANCE_SAVINGS' | 'PROTECTION_EXPENSE'> = {
-  LIFE_INSURANCE: 'INSURANCE_SAVINGS',
-  ULIP: 'INSURANCE_SAVINGS',
-  HEALTH_INSURANCE: 'PROTECTION_EXPENSE',
-  LIC_MONEY_BACK: 'INSURANCE_SAVINGS',
-  ENDOWMENT: 'INSURANCE_SAVINGS',
-  TERM_INSURANCE: 'PROTECTION_EXPENSE',
-  RETURN_OF_PREMIUM_TERM: 'INSURANCE_SAVINGS',
-};
-
-const resolveMockAccountingTreatment = (assetCategory: string) =>
-  ACCOUNTING_TREATMENT_BY_CATEGORY_CODE[assetCategory] ?? 'INVESTMENT';
 
 @Injectable()
 export class InvestmentMockRepository implements IInvestmentDataSourcePort {
@@ -206,6 +153,19 @@ export class InvestmentMockRepository implements IInvestmentDataSourcePort {
   }
 
   async delete(id: number, userId: number): Promise<void> {
-    mockInvestments = mockInvestments.filter((investment) => !(investment.id === id && investment.userId === userId));
+    withMockFinancialTransaction(() => {
+      const investment = mockInvestments.find((item) => item.id === id && item.userId === userId);
+      if (!investment) return;
+      if (investment.status.toLowerCase() === 'closed' ||
+        mockInvestmentEventsStore.some((event) => event.investmentId === id && event.status === 'CONFIRMED')) {
+        throw new BadRequestException('Closed investments or investments with confirmed financial activity cannot be deleted.');
+      }
+      for (const store of [mockInvestmentEventsStore, mockContributionPlansStore, mockBenefitsStore, mockValuationSnapshotsStore]) {
+        for (let index = store.length - 1; index >= 0; index -= 1) {
+          if (store[index].investmentId === id) store.splice(index, 1);
+        }
+      }
+      mockInvestments.splice(mockInvestments.indexOf(investment), 1);
+    });
   }
 }

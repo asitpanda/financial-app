@@ -180,7 +180,7 @@ export default function InsurancePositionWidget({
   return (
     <SectionCard
       title="Insurance Position"
-      subtitle="Coverage portfolio, premium outflows, and scheduled benefit milestones."
+      info="Coverage portfolio, premium outflows, and scheduled benefit milestones."
       sx={sx}
       contentSx={contentSx}
       empty={summary.activePoliciesCount === 0}
@@ -576,11 +576,11 @@ export default function InsurancePositionWidget({
                             }}
                           >
                             {getUrgencyBadge(policy)}
-                            {policy.nextBenefitLabel && policy.nextBenefitAmount && (
+                            {policy.nextBenefitLabel && (
                               <Chip
                                 size="small"
                                 icon={<Icon path={mdiStarOutline} size={0.5} />}
-                                label={`${formatCurrency(policy.nextBenefitAmount)} ${policy.nextBenefitLabel}${policy.nextBenefitDate ? ` (${formatInvestmentDate(policy.nextBenefitDate)})` : ""}`}
+                                label={`${policy.nextBenefitAmount === undefined ? "Amount not recorded" : formatCurrency(policy.nextBenefitAmount)} ${policy.nextBenefitLabel}${policy.nextBenefitDate ? ` (${formatInvestmentDate(policy.nextBenefitDate)})` : ""}`}
                                 color="success"
                                 variant="outlined"
                                 sx={{ height: 20, fontSize: 10, fontWeight: 600 }}

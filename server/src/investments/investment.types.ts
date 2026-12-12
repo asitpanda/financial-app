@@ -48,6 +48,8 @@ export type InvestmentRecord = {
   currentValue: number;
   currentValueSource: string | null;
   lastValuationAt: Date | null;
+  closedAt?: Date | null;
+  closingBenefitId?: number | null;
   insuranceCover: number | null;
   contributionMode: string;
   notes: string | null;
@@ -93,7 +95,9 @@ export type SnapshotLike = {
 
 export type EventLike = {
   id?: string | number;
+  linkedBenefitId?: number | null;
   investmentId?: string | number | null;
+  recurringPlanId?: string | number | null;
   status?: string | null;
   eventType?: InvestmentEventType | null;
   eventDate?: string | Date | null;
@@ -101,10 +105,42 @@ export type EventLike = {
   amount?: number | null;
 };
 
+export type InvestmentContributionScheduleProgress = {
+  month: string;
+  scheduled: number;
+  paid: number | null;
+  balance: number | null;
+  overpaid: number | null;
+  quality: 'complete' | 'incomplete';
+  arrears: number | null;
+  overdue: number | null;
+  upcoming: number | null;
+  cashNeeded: number | null;
+  nextMonth: string;
+  nextMonthCashNeeded: number | null;
+  pendingPayments: Array<{
+    investmentId: string | number;
+    planId: string | number;
+    dueDate: string;
+    amount: number;
+  }>;
+  nextMonthPayments: InvestmentContributionScheduleProgress['pendingPayments'];
+  currentPayments: Array<{
+    investmentId: string | number;
+    planId: string | number;
+    dueDate: string;
+    amount: number;
+    paidAmount: number | null;
+    remainingAmount: number | null;
+  }>;
+};
+
 export type SummaryInvestment = InvestmentLike & {
+  totalContributed?: number;
+  totalReceived?: number;
   activeContributionPlan?: InvestmentActiveContributionPlanResponseDto | null;
   categoryKey?: string;
-  gainLossAmount?: number;
+  gainLossAmount?: number | null;
   gainLossPercentage?: number | null;
 };
 

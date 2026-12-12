@@ -18,20 +18,32 @@ export class InvestmentSummaryResponseDto {
   @ApiPropertyOptional()
   institutionName?: string | null;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Legacy principal field; ordinary investments retain net capital, which may be negative after profit withdrawals.' })
   totalInvested: number;
+
+  @ApiProperty({ description: 'Gross confirmed capital contributions as of now, using a legacy basis fallback when capital history is absent.' })
+  totalContributed: number;
+
+  @ApiProperty({ description: 'Confirmed withdrawals plus benefit receipts as of now; excludes retained income.' })
+  totalReceived: number;
 
   @ApiProperty()
   currentValue: number;
 
-  @ApiProperty()
-  gainLossAmount: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Remaining value plus receipts minus gross capital; null for closed investments without sufficient capital and settlement evidence.' })
+  gainLossAmount: number | null;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Simple return on gross capital; unavailable for zero/unknown capital or unresolved closed performance.' })
   gainLossPercentage?: number | null;
 
   @ApiProperty()
   status: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Recorded actual closure date, not inferred from maturity or valuation.' })
+  closedAt?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Final settlement benefit reference; legacy closure evidence may be absent.' })
+  closingBenefitId?: number | null;
 
   @ApiPropertyOptional()
   currency?: string;

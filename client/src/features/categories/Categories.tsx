@@ -523,7 +523,7 @@ export default function Categories() {
   );
 
   return (
-    <main className="flex-1 w-full">
+    <div className="w-full">
       <div className="w-full">
         {error && !drawerOpen && !dialogOpen ? (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -625,7 +625,7 @@ export default function Categories() {
               mb: 2,
             }}
           >
-            <SectionCard
+            <SectionCard height="auto"
               title="Category Distribution"
               empty={categoryDistributionChart.segments.length === 0}
               emptyState={{
@@ -823,7 +823,7 @@ export default function Categories() {
               </Box>
             </SectionCard>
 
-            <SectionCard
+            <SectionCard height="auto"
               title="Top Category Activity"
               empty={topCategoryActivity.length === 0}
               emptyState={{
@@ -899,7 +899,7 @@ export default function Categories() {
 
         {!isFirstCategorySetup ? (
           <Box ref={categoryTableRef}>
-            <SectionCard
+            <SectionCard height="auto"
               title="Category Details Table"
               empty={!loading && rows.length === 0}
               emptyState={categoryTableEmptyState}
@@ -1016,6 +1016,6 @@ export default function Categories() {
           onConfirm={handleDelete}
         />
       </div>
-    </main>
+    </div>
   );
 }

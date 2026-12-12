@@ -34,7 +34,7 @@ export default function DashboardGoalsOverviewSection({
   const formatDeadline = useDateFormatter("No target date");
 
   return (
-    <SectionCard
+    <SectionCard height="auto"
       title="Goals Overview"
       action={
         <button

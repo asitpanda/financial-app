@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { IFinancialAccountDataSourcePort } from './financial-account.datasource.port';
-import { mockFinancialAccountsData, mockTransactionsStore } from '../../mockdata';
+import { mockTransactionsStore } from '../../mockdata';
+import { mockFinancialAccountsStore as mockFinancialAccounts } from '../../mockdata/financial-state';
 import type { FinancialAccountRecord } from '../financial-account.types';
 import { CreateFinancialAccountDto } from '../dto/create-financial-account.dto';
 import { UpdateFinancialAccountDto } from '../dto/update-financial-account.dto';
@@ -8,7 +9,6 @@ import { UpdateFinancialAccountDto } from '../dto/update-financial-account.dto';
 const INCOMING_TYPES = new Set(['INCOME', 'TRANSFER', 'INVESTMENT']);
 const OUTGOING_TYPES = new Set(['EXPENSE', 'TRANSFER', 'INVESTMENT']);
 
-let mockFinancialAccounts = [...mockFinancialAccountsData];
 const nextAccountId = () => (mockFinancialAccounts.length ? Math.max(...mockFinancialAccounts.map((account) => account.id)) + 1 : 1);
 
 @Injectable()
@@ -61,7 +61,8 @@ export class FinancialAccountMockRepository implements IFinancialAccountDataSour
   async delete(id: string, userId: string): Promise<void> {
     const normalizedId = Number(id);
     const normalizedUserId = Number(userId);
-    mockFinancialAccounts = mockFinancialAccounts.filter((account) => !(account.id === normalizedId && account.userId === normalizedUserId));
+    const index = mockFinancialAccounts.findIndex((account) => account.id === normalizedId && account.userId === normalizedUserId);
+    if (index >= 0) mockFinancialAccounts.splice(index, 1);
   }
 
   async sumTransactionFlows(accountIds: number[]): Promise<Map<number, { incoming: number; outgoing: number }>> {

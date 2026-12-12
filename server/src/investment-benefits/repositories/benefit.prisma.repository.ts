@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { syncInvestmentDerivedValues } from '../../investments/repositories/investment-valuation';
 import { InvestmentBenefitStatus, InvestmentBenefitType, InvestmentEventSource, InvestmentEventStatus, Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -9,6 +9,7 @@ import type { InvestmentBenefitDetailRecord, InvestmentBenefitRecord } from '../
 import type { InvestmentEventRecord } from '../../investment-events/investment-event.types';
 import type { QuickRealizeInvestmentBenefitDto, RealizeInvestmentBenefitDto } from '../dto/realize-investment-benefit.dto';
 import type { IBenefitDataSourcePort } from './benefit.datasource.port';
+import { assertBenefitDeletable, assertBenefitUpdate } from '../benefit-mutation';
 
 type PrismaBenefitRow = {
   id: number;
@@ -120,18 +121,29 @@ export class BenefitPrismaRepository implements IBenefitDataSourcePort {
 
   async update(id: string, data: UpdateInvestmentBenefitDto): Promise<InvestmentBenefitRecord | null> {
     try {
-      const benefit = await this.prisma.investmentBenefit.update({
-        where: { id: Number(id) },
-        data: {
-          benefitType: data.benefitType,
-          amount: data.amount === undefined ? undefined : new Prisma.Decimal(data.amount),
-          benefitDate: data.benefitDate === undefined ? undefined : parseRequiredDateInput(data.benefitDate, 'benefitDate'),
-          destinationAccountId: data.destinationAccountId === undefined ? undefined : data.destinationAccountId,
-          status: data.status,
-          notes: data.notes,
-        },
-      });
-      return mapBenefit(benefit);
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.investmentBenefit.findUnique({
+          where: { id: Number(id) },
+          include: { _count: { select: { realizedEvents: true } }, investment: { select: { status: true } } },
+        });
+        if (!existing) return null;
+        if (existing.investment.status.toLowerCase() === 'closed') {
+          throw new BadRequestException('Closed investments cannot be modified.');
+        }
+        assertBenefitUpdate(mapBenefit(existing), data, existing._count.realizedEvents > 0);
+        const benefit = await tx.investmentBenefit.update({
+          where: { id: Number(id) },
+          data: {
+            benefitType: data.benefitType,
+            amount: data.amount === undefined ? undefined : new Prisma.Decimal(data.amount),
+            benefitDate: data.benefitDate === undefined ? undefined : parseRequiredDateInput(data.benefitDate, 'benefitDate'),
+            destinationAccountId: data.destinationAccountId === undefined ? undefined : data.destinationAccountId,
+            status: data.status,
+            notes: data.notes,
+          },
+        });
+        return mapBenefit(benefit);
+      }, { isolationLevel: 'Serializable' });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null;
       throw error;
@@ -139,7 +151,18 @@ export class BenefitPrismaRepository implements IBenefitDataSourcePort {
   }
 
   async delete(id: string): Promise<void> {
-    await this.prisma.investmentBenefit.delete({ where: { id: Number(id) } });
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.investmentBenefit.findUnique({
+        where: { id: Number(id) },
+        include: { _count: { select: { realizedEvents: true } }, investment: { select: { status: true } } },
+      });
+      if (!existing) throw new NotFoundException(`Investment benefit ${id} not found`);
+      if (existing.investment.status.toLowerCase() === 'closed') {
+        throw new BadRequestException('Closed investments cannot be modified.');
+      }
+      assertBenefitDeletable(existing.status, existing._count.realizedEvents > 0);
+      await tx.investmentBenefit.delete({ where: { id: Number(id) } });
+    }, { isolationLevel: 'Serializable' });
   }
 
   async realize(id: string, investmentId: string, userId: number, data: RealizeInvestmentBenefitDto) {
@@ -216,19 +239,10 @@ export class BenefitPrismaRepository implements IBenefitDataSourcePort {
         },
       });
       if (data.closesInvestment) {
-        await tx.investment.update({
-          where: { id: benefit.investmentId },
-          data: {
-            status: 'closed',
-            currentValue: 0,
-            currentValueSource: 'manual',
-            lastValuationAt: finalBenefitDate,
-          },
-        });
-        await tx.investmentContributionPlan.updateMany({
-          where: { investmentId: benefit.investmentId, status: 'active' },
-          data: { status: 'paused' },
-        });
+        const closedAt = new Date(Math.max(...events.map((event) =>
+          new Date(event.eventDate ?? finalBenefitDate).getTime(),
+        )));
+        await this.closeInvestment(tx, benefit.investmentId, benefit.id, closedAt);
       }
       await syncInvestmentDerivedValues(tx, benefit.investmentId);
       return { benefit: mapBenefit(updatedBenefit), events };
@@ -295,21 +309,42 @@ export class BenefitPrismaRepository implements IBenefitDataSourcePort {
       data: { status: InvestmentBenefitStatus.RECEIVED },
     });
     if (data.closesInvestment) {
-      await tx.investment.update({
-        where: { id: benefit.investmentId },
-        data: {
-          status: 'closed',
-          currentValue: 0,
-          currentValueSource: 'manual',
-          lastValuationAt: data.eventDate ? new Date(data.eventDate) : new Date(),
-        },
-      });
-      await tx.investmentContributionPlan.updateMany({
-        where: { investmentId: benefit.investmentId, status: 'active' },
-        data: { status: 'paused' },
-      });
+      await this.closeInvestment(tx, benefit.investmentId, benefit.id, event.eventDate);
     }
     await syncInvestmentDerivedValues(tx, benefit.investmentId);
     return { benefit: mapBenefit(updatedBenefit), events: [mapEvent(event)] };
+  }
+
+  private async closeInvestment(
+    tx: Prisma.TransactionClient,
+    investmentId: number,
+    closingBenefitId: number,
+    closedAt: Date,
+  ) {
+    if (closedAt > new Date()) {
+      throw new BadRequestException('Investment closure requires a settlement date that is not in the future.');
+    }
+    const laterActivity = await tx.investmentEvent.findFirst({
+      where: { investmentId, status: 'CONFIRMED', eventDate: { gt: closedAt } },
+      select: { id: true },
+    });
+    if (laterActivity) {
+      throw new BadRequestException('Investment closure cannot precede confirmed financial activity.');
+    }
+    await tx.investment.update({
+      where: { id: investmentId },
+      data: {
+        status: 'closed',
+        closedAt,
+        closingBenefitId,
+        currentValue: 0,
+        currentValueSource: 'manual',
+        lastValuationAt: closedAt,
+      },
+    });
+    await tx.investmentContributionPlan.updateMany({
+      where: { investmentId, status: 'active' },
+      data: { status: 'paused' },
+    });
   }
 }

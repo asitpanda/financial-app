@@ -35,15 +35,14 @@ export default function Header({ activeScreen }: HeaderProps) {
   const pushNotification = useNotificationStore((state) => state.pushNotification);
   return (
     <Paper
+      component="header"
       variant="outlined"
       sx={{
         px: 2,
         py: 1.25,
-        mb: 2,
         border: 0,
-        ml: -2,
-        mr: -2,
         borderRadius: 0,
+        flexShrink: 0,
       }}
     >
       <Box

@@ -162,7 +162,7 @@ export const getDashboardInvestmentSummary = (
     0,
   );
   const periodCurrentValue = portfolioInvestments.reduce(
-    (sum, investment) => sum + (Number(investment.currentValue || investment.totalInvested) || 0),
+    (sum, investment) => sum + (Number(investment.currentValue ?? investment.totalInvested) || 0),
     0,
   );
   const periodUnrealisedGain = periodCurrentValue - periodTotalInvested;
@@ -260,7 +260,7 @@ export const getDashboardInvestmentSummary = (
       name: investment.name,
       kind: 'maturing' as const,
       date: investment.maturityDate!,
-      amount: Number(investment.currentValue || investment.totalInvested) || 0,
+      amount: Number(investment.currentValue ?? investment.totalInvested) || 0,
     })),
   ].sort((left, right) => {
     if (left.kind === 'overdue' && right.kind !== 'overdue') return -1;
@@ -290,7 +290,7 @@ export const getDashboardInvestmentSummary = (
       0,
     ),
     upcomingMaturityAmount: upcomingMaturities.reduce(
-      (sum, investment) => sum + (Number(investment.currentValue || investment.totalInvested) || 0),
+      (sum, investment) => sum + (Number(investment.currentValue ?? investment.totalInvested) || 0),
       0,
     ),
     actionItems: actionItemsAll.slice(0, 4),

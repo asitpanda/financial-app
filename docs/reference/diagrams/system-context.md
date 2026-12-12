@@ -30,3 +30,9 @@ flowchart TD
     ACCT --> NW[Net Worth]
     ACCT --> CV[Coverage]
 ```
+
+Expected benefits and contribution plans supply reminders/commitments, not actual
+cash or wealth. Current allocation excludes closed holdings; recorded lifetime
+performance includes their cash history in separate currency groups with partial
+coverage. Provider selection changes persistence, not these financial meanings;
+mock data is not synchronized to a database.

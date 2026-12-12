@@ -21,7 +21,9 @@ flowchart LR
     AT --> AP[Accounting Policy]
 
     T -. optional link .-> IE
+    T -. goal funding .-> G
     IB -. realized by .-> IE
+    I -. optional final settlement evidence .-> IB
 
     AP --> PR[Portfolio / Expense / Net Worth / Cashflow]
 ```
@@ -40,3 +42,10 @@ Product Taxonomy          = product classification
 AccountingTreatment       = financial behavior policy
 Goal                      = financial objective
 ```
+
+Benefits have expected/received/cancelled states; only actual realization events
+contribute to cash history. `closedAt` and the optional unique `closingBenefitId`
+record closure evidence separately from maturity and benefit ownership. Gross
+contributions, receipts and lifetime P/L are derived reporting facts, not separate
+holding balances. See the [ER diagram](../er-diagrams/INVESTMENT_ER_DIAGRAM.md)
+for persisted relationships.

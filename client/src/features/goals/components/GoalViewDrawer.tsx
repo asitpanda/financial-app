@@ -100,7 +100,7 @@ export function GoalViewDrawer({
       ) : (
         <Box sx={{ display: "grid", gap: 2 }}>
           {isCompleted ? (
-            <SectionCard>
+            <SectionCard height="auto">
               <Box
                 sx={{
                   position: "relative",
@@ -198,7 +198,7 @@ export function GoalViewDrawer({
             </SectionCard>
           ) : null}
 
-          <SectionCard
+          <SectionCard height="auto"
             title="Progress Ratio"
             action={(
               <Typography variant="h3" sx={{ fontWeight: 800, lineHeight: 1, textAlign: "right" }}>
@@ -215,7 +215,7 @@ export function GoalViewDrawer({
             </Box>
           </SectionCard>
 
-          <SectionCard title="Summary">
+          <SectionCard height="auto" title="Summary">
             <Box
               sx={{
                 display: "grid",
@@ -271,7 +271,7 @@ export function GoalViewDrawer({
             ) : null}
           </SectionCard>
 
-          <SectionCard
+          <SectionCard height="auto"
             title="Transaction Contributions"
             action={onAddTransaction ? (
               <Button size="small" variant="outlined" onClick={() => onAddTransaction(goal)}>

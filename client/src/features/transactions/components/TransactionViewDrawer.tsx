@@ -107,7 +107,7 @@ export function TransactionViewDrawer({
       footer={footer}
     >
       {!transaction ? (
-        <SectionCard>
+        <SectionCard height="auto">
           <Typography variant="body2" color="text.secondary">
             This transaction no longer exists or the list changed.
           </Typography>
@@ -132,7 +132,7 @@ export function TransactionViewDrawer({
               ) : null}
             </Alert>
           ) : null}
-          <SectionCard>
+          <SectionCard height="auto">
             <Box
               sx={{
                 borderRadius: 1.5,
@@ -266,7 +266,7 @@ export function TransactionViewDrawer({
             </Box>
           </SectionCard>
 
-          <SectionCard title="Notes">
+          <SectionCard height="auto" title="Notes">
             <Typography
               variant="body2"
               color={transaction.notes ? "text.primary" : "text.secondary"}

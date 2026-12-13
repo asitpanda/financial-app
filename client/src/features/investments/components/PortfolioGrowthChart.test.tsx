@@ -28,10 +28,23 @@ describe("PortfolioGrowthChart", () => {
     expect(screen.getByText("Invested: 180")).toBeInTheDocument();
     expect(screen.getByText("Current: Unavailable")).toBeInTheDocument();
     expect(screen.getByText("Return: Unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Portfolio value or P/L unavailable for some periods.")).toBeInTheDocument();
+    expect(screen.queryByText("Portfolio value or P/L unavailable for some periods.")).not.toBeInTheDocument();
     expect(container.querySelectorAll("polygon")).toHaveLength(0);
     expect(container.querySelector("path")?.getAttribute("d")?.match(/M /g)).toHaveLength(2);
+    expect(container.querySelector("path")?.getAttribute("d")?.match(/Z/g)).toHaveLength(2);
     expect(container.querySelector("svg")?.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("fills known portfolio values to zero without treating missing P/L as missing wealth", () => {
+    const { container } = renderWithProviders(
+      <PortfolioGrowthChart data={[
+        { ...point("Mar 2024", 100), currentValueToDate: 0, returnToDate: null },
+        point("Mar 2025", 200),
+      ]} formatValue={String} />,
+    );
+    const area = container.querySelector("path");
+    expect(area?.getAttribute("d")).toBe("M 80 268 L 980 20 L 980 268 L 80 268 Z");
+    expect(area?.getAttribute("fill")).not.toBe("none");
   });
 
   it("shows the empty state when no growth points exist", () => {

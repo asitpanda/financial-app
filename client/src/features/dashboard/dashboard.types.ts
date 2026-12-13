@@ -60,22 +60,28 @@ export interface DashboardAccountRecord {
   currentBalance?: number;
   accountType?: string;
   currency?: string;
+  isActive?: boolean;
 }
 
 export interface DashboardPageData {
   transactions: TransactionRecord[];
+  transactionsUnavailable?: boolean;
   goals: GoalRecord[];
+  goalsUnavailable?: boolean;
   categories: CategoryRecord[];
   accounts: DashboardAccountRecord[];
+  accountsUnavailable?: boolean;
   investments: DashboardInvestmentRecord[];
   taxonomyNodes: DashboardTaxonomyNode[];
 }
 
 export interface DashboardAccountOverviewRow {
+  id?: string | number;
   name: string;
   balance: number;
   currency?: string;
   transactions: number;
+  percentage?: number | null;
 }
 
 export interface DashboardCategoryPieItem {

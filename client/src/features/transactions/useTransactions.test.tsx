@@ -106,6 +106,7 @@ describe("useTransactions", () => {
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goals"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goal"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investments", "dashboard"] });
     });
   });
 
@@ -125,6 +126,7 @@ describe("useTransactions", () => {
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goals"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goal"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investments", "dashboard"] });
     });
   });
 
@@ -144,6 +146,7 @@ describe("useTransactions", () => {
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goals"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goal"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investments", "dashboard"] });
     });
   });
 
@@ -165,6 +168,7 @@ describe("useTransactions", () => {
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goals"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["goal"] });
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investments", "dashboard"] });
     });
   });
 

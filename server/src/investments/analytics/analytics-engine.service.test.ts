@@ -80,6 +80,36 @@ describe('AnalyticsEngineService', () => {
     vi.useRealTimers();
   });
 
+  describe('calculateRecordedWealthHistory', () => {
+    const asOf = new Date('2026-02-28T23:59:59.999Z');
+
+    it('uses dated valuations without current principal fallbacks and excludes protection', () => {
+      const history: AnalyticsFacts = {
+        investments: [investment({ totalInvested: 9999 }), investment({ id: 2, accountingTreatment: 'PROTECTION_EXPENSE', currentValue: 9999 })],
+        events: [event()], snapshots: [snapshot()],
+      };
+      const points = createService().calculateRecordedWealthHistory(history, [new Date('2026-01-15'), new Date('2026-01-31T23:59:59.999Z')], asOf);
+      expect(points.map((point) => point.investmentWealth)).toEqual([100, 150]);
+      expect(points.map((point) => point.estimated)).toEqual([true, false]);
+    });
+
+    it('keeps missing investment history as a gap instead of a zero value', () => {
+      const points = createService().calculateRecordedWealthHistory({ investments: [investment()], events: [], snapshots: [] }, [new Date('2026-01-15')], asOf);
+      expect(points[0].investmentWealth).toBeNull();
+      expect(points[0].unavailableReasons.some((reason) => reason.includes('dated valuation or capital history'))).toBe(true);
+    });
+
+    it('preserves pre-settlement wealth and zeros verified settled holdings', () => {
+      const history: AnalyticsFacts = {
+        investments: [investment({ status: 'CLOSED', closedAt: new Date('2026-02-01'), closingBenefitId: 7 })],
+        events: [event(), event({ eventDate: new Date('2026-02-01'), eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 160, linkedBenefitId: 7 })],
+        snapshots: [snapshot()],
+      };
+      const points = createService().calculateRecordedWealthHistory(history, [new Date('2026-01-31T23:59:59.999Z'), asOf], asOf);
+      expect(points.map((point) => point.investmentWealth)).toEqual([150, 0]);
+    });
+  });
+
   describe('calculateWealthGrowth', () => {
     const asOf = new Date('2026-01-31T23:59:59.999Z');
     const openingDate = '2026-01-01T00:00:00.000Z';

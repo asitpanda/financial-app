@@ -24,14 +24,7 @@ import WealthGrowthBreakdownWidget from "./WealthGrowthBreakdownWidget";
 import UpcomingMaturitiesBenefitsCard from "./UpcomingMaturitiesBenefitsCard";
 import InsurancePositionWidget from "./InsurancePositionWidget";
 import Icon from "@mdi/react";
-import {
-  mdiLayersTripleOutline,
-  mdiWalletPlusOutline,
-  mdiBankTransferIn,
-  mdiChartLine,
-  mdiChevronRight,
-} from "@mdi/js";
-import { getProfitLossHexColor } from "../../../colors";
+import { mdiChevronRight, mdiBriefcaseOutline, mdiWalletPlusOutline, mdiBankTransferIn, mdiChartLine, mdiTrendingUp, mdiTrendingDown } from "@mdi/js";
 import type { Investment } from "../types/investment.types";
 import type { InvestmentAssetTaxonomyNode } from "../types/investmentAssetTaxonomy.types";
 import type { InvestmentDashboardWidgetResponse } from "../types/investment.types";
@@ -386,57 +379,36 @@ export default function InvestmentsDashboardView({
       >
         <KpiCard
           title="Portfolio Value"
+          iconPath={mdiBriefcaseOutline}
           value={lifetimeSummary?.currentValue != null ? formatCurrency(lifetimeSummary.currentValue) : "Unavailable"}
-          leadingIcon={<Icon path={mdiLayersTripleOutline} size={1.25} />}
           info="Remaining value of eligible holdings: recorded snapshots take precedence; otherwise contributions and premiums minus actual withdrawals and benefits, floored at zero, give a runtime estimate. Settled holdings have zero remaining value. Estimates are not market or guaranteed surrender values; protection cover is excluded."
         />
         <KpiCard
           title="Total Invested"
+          iconPath={mdiWalletPlusOutline}
           value={
             lifetimeSummary
               ? formatCurrency(lifetimeSummary.totalContributed)
               : "Unavailable"
           }
-          leadingIcon={<Icon path={mdiWalletPlusOutline} size={1.25} />}
           info={`Gross capital contributed to investment and savings-linked insurance holdings, including closed holdings. Withdrawals and benefit receipts do not reduce this total. Protection premiums are excluded. ${lifetimeHistoryInfo}`}
         />
         <KpiCard
           title="Total Received"
+          iconPath={mdiBankTransferIn}
           value={
             lifetimeSummary
               ? formatCurrency(lifetimeSummary.totalReceived)
               : "Unavailable"
           }
-          leadingIcon={<Icon path={mdiBankTransferIn} size={1.25} />}
           info={`Actual withdrawals and benefit receipts recorded for investment and savings-linked insurance holdings, including closed holdings. Expected future payouts and income retained within a holding are excluded. ${lifetimeHistoryInfo}`}
         />
         <KpiCard
           title="Overall P/L"
-          value={
-            lifetimeSummary?.profitLoss == null
-              ? "Unavailable"
-              : (
-                <Typography
-                  component="span"
-                  variant="h6"
-                  sx={{
-                    fontWeight: 700,
-                    color: getProfitLossHexColor(lifetimeSummary.profitLoss, "gain"),
-                  }}
-                >
-                  {lifetimeSummary.profitLoss >= 0 ? "+" : ""}
-                  {formatCurrency(lifetimeSummary.profitLoss)}
-                  {lifetimeSummary.returnPercentage != null && <Typography
-                    component="span"
-                    variant="body2"
-                    sx={{ color: "inherit", fontWeight: 700, ml: 0.75, whiteSpace: "nowrap" }}
-                  >
-                    ({lifetimeSummary.returnPercentage >= 0 ? "+" : ""}{lifetimeSummary.returnPercentage.toFixed(1)}%)
-                  </Typography>}
-                </Typography>
-              )
-          }
-          leadingIcon={<Icon path={mdiChartLine} size={1.25} />}
+          iconPath={lifetimeSummary?.profitLoss == null || !Number.isFinite(lifetimeSummary.profitLoss) || lifetimeSummary.profitLoss === 0 ? mdiChartLine : lifetimeSummary.profitLoss > 0 ? mdiTrendingUp : mdiTrendingDown}
+          performanceValue={lifetimeSummary?.profitLoss}
+          returnPercentage={lifetimeSummary?.returnPercentage}
+          value={lifetimeSummary?.profitLoss == null ? "Unavailable" : formatCurrency(lifetimeSummary.profitLoss)}
           info={[
             "Current remaining value plus actual receipts, minus gross contributions, across open and closed investment and savings-linked insurance holdings. Protection cover is excluded. This is recorded lifetime performance, not a selected-period change.",
             lifetimeHistoryInfo,
@@ -461,7 +433,7 @@ export default function InvestmentsDashboardView({
       >
         <SectionCard
           title="Portfolio Growth"
-          info="Gross contributions and savings-linked premiums remain included alongside actual receipts. Values use snapshots available by each reporting date; without one, remaining funding is estimated as contributions minus receipts, floored at zero. Protection is excluded. This is open-holdings history, not lifetime performance or guaranteed policy value."
+          info="Portfolio value is shown as a zero-baseline area with gross invested capital as a comparison line for open holdings, by April-to-March fiscal year. Select a fiscal-year point to explore monthly values. Gross contributions and savings-linked premiums remain included alongside actual receipts. Values use snapshots available by each reporting date; without one, remaining funding is estimated as contributions minus receipts, floored at zero. Portfolio value or P/L may be unavailable for some periods; unknown values remain gaps and are identified in point tooltips. Protection is excluded. This is open-holdings history, not lifetime performance or guaranteed policy value."
           sx={widgetCardSx}
           empty={portfolioGrowthData.length === 0}
           emptyState={{

@@ -1,93 +1,66 @@
+import { Alert, Box, Button, ButtonBase, LinearProgress, Typography } from "@mui/material";
 import { SectionCard } from "../../../components/common";
 import type { DashboardAccountOverviewRow } from "../dashboard.types";
-import { getProfitLossHexColor } from "../../../colors";
-import { useTheme } from "@mui/material/styles";
 import { useCurrencyFormatter } from "../../../utils/currency";
 
 interface DashboardAccountsSectionProps {
   accountOverviewRows: DashboardAccountOverviewRow[];
+  unavailable?: boolean;
   onAddAccount: () => void;
   onEditAccount: (accountName: string) => void;
 }
 
 export default function DashboardAccountsSection({
   accountOverviewRows,
+  unavailable = false,
   onAddAccount,
   onEditAccount,
 }: DashboardAccountsSectionProps) {
-  const theme = useTheme();
   const formatCurrency = useCurrencyFormatter();
 
   return (
-    <SectionCard height="auto"
+    <SectionCard
       title="Account Overview"
+      info="Current balances of active financial accounts. Distribution bars compare nonnegative, known balances within the same currency only. Bars are unavailable for a currency with missing or negative balances. Select an account to edit it."
       action={
-        <button
-          type="button"
-          onClick={onAddAccount}
-          className="text-sm font-semibold transition"
-          style={{ color: theme.palette.primary.main }}
-        >
-          Add Account
-        </button>
+        <Button size="small" onClick={onAddAccount}>Add Account</Button>
       }
-      className="h-full shadow-[0_16px_40px_rgba(15,23,42,0.06)]"
-      empty={accountOverviewRows.length === 0}
+      empty={!unavailable && accountOverviewRows.length === 0}
       emptyState={{
-        title: "No account activity yet",
-        description:
-          "Add a financial account and record transactions to populate balance and period movement.",
+        title: "No active accounts",
+        description: "No available cash accounts to display.",
         actionLabel: "Add Account",
         onAction: onAddAccount,
       }}
     >
-      <div className="space-y-2">
-        <div className="max-h-[324px] space-y-3 overflow-y-auto pr-1">
-          {accountOverviewRows.map((bank) => {
-            const isPositive = bank.balance >= 0;
-
-            return (
-              <button
-                type="button"
-                onClick={() => onEditAccount(bank.name)}
-                key={bank.name}
-                className="flex w-full items-center justify-between gap-4 rounded-lg border px-4 py-4 text-left"
-                style={{
-                  borderColor: theme.palette.divider,
-                  backgroundColor: theme.palette.action.hover,
-                }}
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold" style={{ color: theme.palette.text.primary }}>
-                    {bank.name}
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <div
-                    className="text-sm font-semibold"
-                    style={{
-                      color: getProfitLossHexColor(bank.balance, "gain"),
-                    }}
-                  >
-                    {isPositive ? "+" : "-"}
-                    {formatCurrency(Math.abs(bank.balance), bank.currency)}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-
-          {accountOverviewRows.length === 0 ? (
-            <div
-              className="rounded-lg px-4 py-10 text-center text-sm font-medium"
-              style={{ backgroundColor: theme.palette.action.hover, color: theme.palette.text.secondary }}
+      {unavailable ? <Alert severity="error">Account balances could not be loaded.</Alert> : (
+        <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+          {accountOverviewRows.map((account) => (
+            <ButtonBase
+              key={account.id ?? account.name}
+              onClick={() => onEditAccount(account.name)}
+              aria-label={`Edit ${account.name}`}
+              sx={{ display: 'block', width: '100%', textAlign: 'left', py: 1.25, px: 0.5, borderRadius: 0.5, '&:hover, &.Mui-focusVisible': { bgcolor: 'action.hover' } }}
             >
-              No account activity yet
-            </div>
-          ) : null}
-        </div>
-      </div>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1.5 }}>
+                <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere', fontWeight: 600 }}>{account.name}</Typography>
+                <Typography variant="body2" sx={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: account.balance < 0 ? 'error.main' : 'text.primary' }}>
+                  {Number.isFinite(account.balance) && account.currency ? formatCurrency(account.balance, account.currency) : 'Unavailable'}
+                </Typography>
+              </Box>
+              {account.percentage != null ? (
+                <LinearProgress
+                  variant="determinate"
+                  value={account.percentage}
+                  aria-label={`${account.name} balance share in ${account.currency}`}
+                  aria-valuetext={`${account.percentage.toFixed(1)}%`}
+                  sx={{ mt: 1, height: 4, borderRadius: 0.5, bgcolor: 'action.hover' }}
+                />
+              ) : null}
+            </ButtonBase>
+          ))}
+        </Box>
+      )}
     </SectionCard>
   );
 }

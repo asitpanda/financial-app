@@ -3,6 +3,7 @@ import { CHART_SERIES_FALLBACK_COLOR, getStableSeriesColorMap } from '../../colo
 import type { CategoryRecord } from '../categories/categories.types';
 import type { GoalRecord } from '../goals/goal.types';
 import type { TransactionRecord } from '../transactions/transaction.types';
+import type { InvestmentDashboardWidgetResponse } from '../investments/types/investment.types';
 import type {
   DashboardAccountOverviewRow,
   DashboardCategoryPieItem,
@@ -15,19 +16,223 @@ import type {
 const getTransactionDate = (transaction: TransactionRecord) =>
   new Date(transaction.date || transaction.createdAt || Date.now());
 
+export const getDashboardCashSummary = (
+  accounts: DashboardPageData['accounts'],
+  unavailable = false,
+) => {
+  const eligibleAccounts = accounts.filter((account) => account.isActive !== false);
+  const currencies = new Set(eligibleAccounts.map((account) => account.currency).filter(Boolean));
+  const currency = currencies.size === 1 ? [...currencies][0] : undefined;
+  if (unavailable || currencies.size > 1 || eligibleAccounts.some((account) => !account.currency)) {
+    return {
+      balance: null,
+      currency,
+      unavailableReason: unavailable
+        ? 'Account balances could not be loaded.'
+        : 'Account balances cannot be combined without a verified common currency.',
+    };
+  }
+  const balances = eligibleAccounts.map((account) => {
+    const value = account.currentBalance ?? account.openingBalance;
+    return value == null ? NaN : Number(value);
+  });
+  if (balances.some((balance) => !Number.isFinite(balance))) {
+    return { balance: null, currency, unavailableReason: 'An account balance is unavailable.' };
+  }
+  return { balance: balances.reduce((sum, balance) => sum + balance, 0), currency, unavailableReason: '' };
+};
+
+export const getDashboardFinancialPosition = (
+  cashSummary: ReturnType<typeof getDashboardCashSummary>,
+  analytics?: InvestmentDashboardWidgetResponse,
+) => {
+  const lifetime = analytics?.lifetimePerformance?.length === 1 ? analytics.lifetimePerformance[0] : null;
+  const currency = lifetime?.currency ?? analytics?.responseContext.currency;
+  const portfolioValue = lifetime?.currentValue ?? null;
+  const compatibleCurrency = !cashSummary.currency || cashSummary.currency === currency;
+  return {
+    currency,
+    portfolioValue,
+    profitLoss: lifetime?.profitLoss ?? null,
+    returnPercentage: lifetime?.returnPercentage ?? null,
+    compatibleCurrency,
+    overallWealth: cashSummary.balance != null && portfolioValue != null && compatibleCurrency
+      ? cashSummary.balance + portfolioValue
+      : null,
+  };
+};
+
+export const getDashboardRetirementBucketSummary = (
+  cashSummary: ReturnType<typeof getDashboardCashSummary>,
+  analytics?: InvestmentDashboardWidgetResponse,
+) => {
+  const bucket = analytics?.widgets.assetTypePerformance?.rows.find((row) => (row.assetType || row.key).toUpperCase() === 'RETIREMENT');
+  const position = getDashboardFinancialPosition(cashSummary, analytics);
+  const corpus = bucket?.currentValue;
+  const canCalculateShare = corpus != null && Number.isFinite(corpus) && corpus >= 0 &&
+    position.overallWealth != null && Number.isFinite(position.overallWealth) && position.overallWealth > 0 &&
+    position.compatibleCurrency && position.currency === analytics?.responseContext.currency;
+  const share = canCalculateShare ? (corpus / position.overallWealth!) * 100 : null;
+  const schedule = analytics?.widgets.contributionSchedule;
+  const payments = schedule?.nextMonthScheduledPayments;
+  let monthlyPlannedFunding: number | null = null;
+  if (bucket && analytics?.responseContext.currency && Array.isArray(bucket.investmentIds) && Array.isArray(payments)) {
+    const retirementIds = new Set(bucket.investmentIds.map(String));
+    const retirementPayments = payments.filter((payment) => retirementIds.has(String(payment.investmentId)));
+    if (retirementPayments.every((payment) => payment.amount != null && Number.isFinite(payment.amount) && payment.amount >= 0)) {
+      const total = retirementPayments.reduce((sum, payment) => sum + payment.amount, 0);
+      monthlyPlannedFunding = Number.isFinite(total) ? total : null;
+    }
+  }
+  return {
+    bucket,
+    monthlyPlannedFunding,
+    fundingMonth: schedule?.nextMonth,
+    wealthShare: share != null && Number.isFinite(share) ? share : null,
+  };
+};
+
+export const getDashboardCashOutlook = (
+  cashSummary: ReturnType<typeof getDashboardCashSummary>,
+  analytics?: InvestmentDashboardWidgetResponse,
+) => {
+  const schedule = analytics?.widgets.contributionSchedule;
+  const currency = analytics?.responseContext.currency;
+  const knownAmount = (value: number | null | undefined) => value != null && Number.isFinite(value) && value >= 0 ? value : null;
+  const remaining = schedule?.quality === 'complete' ? knownAmount(schedule.cashNeeded) : null;
+  const overdue = schedule?.quality === 'complete' && schedule.arrears != null && schedule.overdue != null
+    ? knownAmount(schedule.arrears + schedule.overdue) : null;
+  const compatible = !cashSummary.currency || cashSummary.currency === currency;
+  const unavailableReason = cashSummary.unavailableReason || (!analytics ? 'Investment schedules could not be loaded.'
+    : !compatible ? 'Cash and scheduled payments use different currencies.'
+      : cashSummary.balance == null || !Number.isFinite(cashSummary.balance) ? 'Current cash balance is unavailable.'
+        : remaining == null ? 'Outstanding scheduled amounts are incomplete.' : '');
+  return {
+    currency, month: schedule?.month, nextMonth: schedule?.nextMonth,
+    cashBalance: cashSummary.balance, cashCurrency: cashSummary.currency,
+    remaining, overdue, nextMonthNeeded: knownAmount(schedule?.nextMonthCashNeeded),
+    cashAfterCommitments: !unavailableReason && cashSummary.balance != null && remaining != null
+      ? cashSummary.balance - remaining : null,
+    expectedMaturities: knownAmount(analytics?.widgets.kpis.upcomingMaturity.value),
+    unrecordedMaturities: analytics?.widgets.kpis.upcomingMaturity.unrecordedCount ?? 0,
+    unavailableReason,
+  };
+};
+
+export type DashboardMovementPeriod = 'thisMonth' | 'lastMonth' | 'all';
+
+export const getDashboardFinancialMovementSummary = (
+  transactions: TransactionRecord[],
+  accounts: DashboardPageData['accounts'],
+  period: DashboardMovementPeriod = 'thisMonth',
+  unavailable = false,
+  asOf = new Date(),
+  timezone = 'Asia/Kolkata',
+) => {
+  const monthParts = new Intl.DateTimeFormat('en', { timeZone: timezone, year: 'numeric', month: '2-digit' }).formatToParts(asOf);
+  const year = Number(monthParts.find((part) => part.type === 'year')?.value);
+  const month = Number(monthParts.find((part) => part.type === 'month')?.value);
+  const monthKey = new Date(Date.UTC(year, month - (period === 'lastMonth' ? 2 : 1), 1)).toISOString().slice(0, 7);
+  const totals = { income: 0, expense: 0, investmentContributions: 0, investmentReceipts: 0, internalTransfers: 0 };
+  const accountsById = new Map(accounts.map((account) => [String(account.id), account]));
+  const currencies = new Set<string>();
+  let transactionCount = 0;
+  let unavailableReason = unavailable ? 'Financial movement data could not be loaded.' : '';
+  transactions.forEach((transaction) => {
+    const date = new Date(transaction.date);
+    if (!transaction.date || !Number.isFinite(date.getTime())) {
+      unavailableReason ||= 'Recorded activity contains missing or invalid dates.';
+      return;
+    }
+    if (date > asOf) return;
+    const transactionMonth = new Intl.DateTimeFormat('en', { timeZone: timezone, year: 'numeric', month: '2-digit' }).formatToParts(date);
+    const activityMonth = `${transactionMonth.find((part) => part.type === 'year')?.value}-${transactionMonth.find((part) => part.type === 'month')?.value}`;
+    if (period !== 'all' && activityMonth !== monthKey) return;
+    transactionCount += 1;
+    const amount = transaction.amount;
+    const source = transaction.sourceAccountId != null ? accountsById.get(String(transaction.sourceAccountId)) : undefined;
+    const destination = transaction.destinationAccountId != null ? accountsById.get(String(transaction.destinationAccountId)) : undefined;
+    if (amount == null || !Number.isFinite(amount) || amount < 0 ||
+      (transaction.sourceAccountId != null && !source?.currency) ||
+      (transaction.destinationAccountId != null && !destination?.currency) || (!source && !destination)) {
+      unavailableReason ||= 'Recorded activity is missing a valid amount or a verifiable account currency.';
+      return;
+    }
+    if (source?.currency) currencies.add(source.currency);
+    if (destination?.currency) currencies.add(destination.currency);
+    if (transaction.type === 'INCOME' && destination && !source) totals.income += amount;
+    else if (transaction.type === 'EXPENSE' && source && !destination) totals.expense += amount;
+    else if (transaction.type === 'INVESTMENT' && source && !destination) totals.investmentContributions += amount;
+    else if (transaction.type === 'INVESTMENT' && destination && !source) totals.investmentReceipts += amount;
+    else if (transaction.type === 'TRANSFER' && source && destination) totals.internalTransfers += amount;
+    else unavailableReason ||= 'Recorded activity has unsupported account movement links.';
+  });
+  if (currencies.size > 1) unavailableReason = 'Financial movements cannot be combined across currencies without verified conversion.';
+  const currency = currencies.size === 1 ? [...currencies][0] : undefined;
+  return {
+    month: period === 'all' ? null : monthKey, currency, transactionCount, unavailableReason,
+    income: unavailableReason ? null : totals.income,
+    expense: unavailableReason ? null : totals.expense,
+    investmentContributions: unavailableReason ? null : totals.investmentContributions,
+    investmentReceipts: unavailableReason ? null : totals.investmentReceipts,
+    internalTransfers: unavailableReason ? null : totals.internalTransfers,
+    netCashMovement: unavailableReason ? null : totals.income + totals.investmentReceipts - totals.expense - totals.investmentContributions,
+  };
+};
+
+export const getDashboardRetirementSummary = (analytics?: InvestmentDashboardWidgetResponse) => {
+  const assets = analytics?.widgets.assets;
+  const holdings = (assets ?? []).filter((investment) =>
+    (investment.assetType || investment.type || '').toUpperCase() === 'RETIREMENT' &&
+    investment.status !== 'closed' && investment.accountingTreatment !== 'PROTECTION_EXPENSE');
+  const currencies = new Set(holdings.map((investment) => investment.currency || analytics?.responseContext.currency));
+  const unavailableReason = !Array.isArray(assets) ? 'Retirement holdings could not be loaded.'
+    : currencies.size > 1 || currencies.has(undefined) ? 'Retirement wealth requires a verified common currency.'
+      : holdings.some((investment) => investment.currentValue == null || !Number.isFinite(investment.currentValue)) ? 'A retirement holding value is unavailable.' : '';
+  return {
+    count: holdings.length, currency: [...currencies][0] ?? analytics?.responseContext.currency,
+    currentValue: unavailableReason ? null : holdings.reduce((sum, investment) => sum + investment.currentValue!, 0),
+    estimated: holdings.some((investment) => /ESTIMAT|DERIVED/i.test(investment.currentValueSource ?? '')),
+    unavailableReason,
+  };
+};
+
 export const getDashboardAccountOverviewRows = (
   accounts: DashboardPageData['accounts'],
   transactionCountByAccountId: Record<number, number>,
 ) => {
-  return accounts
+  const rows = accounts
+    .filter((account) => account.isActive !== false)
     .map<DashboardAccountOverviewRow>((account) => ({
       // Balance comes straight from the server (financial-accounts.currentBalance); no client-side recompute.
+      id: account.id,
       name: account.displayName || account.institutionName || account.name || 'Account',
-      balance: Number(account.currentBalance ?? account.openingBalance) || 0,
+      balance: account.currentBalance == null && account.openingBalance == null
+        ? NaN : Number(account.currentBalance ?? account.openingBalance),
       currency: account.currency,
       transactions: transactionCountByAccountId[Number(account.id)] || 0,
-    }))
+    }));
+  const totalsByCurrency = new Map<string, number>();
+  const unavailableCurrencies = new Set<string>();
+  rows.forEach((row) => {
+    if (!row.currency) return;
+    if (!Number.isFinite(row.balance) || row.balance < 0) {
+      unavailableCurrencies.add(row.currency);
+      return;
+    }
+    totalsByCurrency.set(row.currency, (totalsByCurrency.get(row.currency) ?? 0) + row.balance);
+  });
+  return rows
+    .map((row) => {
+      const total = row.currency ? totalsByCurrency.get(row.currency) ?? 0 : 0;
+      return {
+        ...row,
+        percentage: row.currency && !unavailableCurrencies.has(row.currency) && total > 0
+          ? row.balance / total * 100 : null,
+      };
+    })
     .sort((left, right) => {
+      if (Number.isFinite(left.balance) !== Number.isFinite(right.balance)) return Number.isFinite(left.balance) ? -1 : 1;
       if (right.balance !== left.balance) return right.balance - left.balance;
       return right.transactions - left.transactions;
     });
@@ -68,7 +273,7 @@ export const getDashboardCategoryPieData = (filteredTransactions: TransactionRec
 export const getDashboardRecentTransactions = (filteredTransactions: TransactionRecord[]) => {
   return [...filteredTransactions]
     .sort((left, right) => getTransactionDate(right).valueOf() - getTransactionDate(left).valueOf())
-    .slice(0, 5);
+    .slice(0, 10);
 };
 
 export const getDashboardCategoryLookup = (categories: CategoryRecord[]) => {

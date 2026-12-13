@@ -91,4 +91,15 @@ export class FinancialAccountMockRepository implements IFinancialAccountDataSour
 
     return flows;
   }
+
+  async findHistoryTransactions(userId: number, accountIds: number[]) {
+    const includedIds = new Set(accountIds);
+    return mockTransactionsStore
+      .filter((transaction) => transaction.userId === userId &&
+        (includedIds.has(transaction.sourceAccountId as number) || includedIds.has(transaction.destinationAccountId as number)))
+      .map(({ id, type, amount, date, sourceAccountId, destinationAccountId }) => ({
+        id, type, amount, date: new Date(date), sourceAccountId: sourceAccountId ?? null, destinationAccountId: destinationAccountId ?? null,
+      }))
+      .sort((left, right) => left.date.getTime() - right.date.getTime() || left.id - right.id);
+  }
 }

@@ -127,6 +127,7 @@ export type InvestmentContributionScheduleProgress = {
     amount: number;
   }>;
   nextMonthPayments: InvestmentContributionScheduleProgress['pendingPayments'];
+  nextMonthScheduledPayments?: InvestmentContributionScheduleProgress['pendingPayments'] | null;
   currentPayments: Array<{
     investmentId: string | number;
     planId: string | number;

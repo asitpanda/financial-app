@@ -12,6 +12,7 @@ import {
   getInvestmentValueSourceSummary,
   getNormalizedInvestments,
   getUpcomingMaturitiesAndBenefits,
+  getAnnualMaturityOutlook,
   getInsurancePositionData,
 } from './investments.selectors';
 import type { Investment } from './types/investment.types';
@@ -34,7 +35,7 @@ const investment = (overrides: Partial<Investment> = {}): Investment => ({
   ...overrides,
 });
 
-describe('investment selectors', () => {
+describe('investments.selectors', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -194,6 +195,65 @@ describe('investment selectors', () => {
     expect(getUpcomingMaturitiesAndBenefits(values, '30d').map((item) => item.benefitType)).toEqual(['BONUS']);
     expect(getUpcomingMaturitiesAndBenefits(values, '90d').map((item) => item.benefitType)).toEqual(['MATURITY']);
     expect(getUpcomingMaturitiesAndBenefits(values, '180d')).toEqual([]);
+  });
+
+  describe('getAnnualMaturityOutlook', () => {
+    it('reconciles contractual receipts and reminders without valuation estimates or duplicate maturity amounts', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 13, 12));
+      const maturity = { id: 1, investmentId: 'fund-1', benefitType: 'MATURITY' as const, amount: 883000, benefitDate: '2026-12-31', status: 'EXPECTED' as const };
+      const values = [investment({ maturityDate: maturity.benefitDate, benefits: [maturity, maturity] }),
+        investment({ id: 'cover', accountingTreatment: 'PROTECTION_EXPENSE', benefits: [
+          { id: 2, investmentId: 'cover', benefitType: 'RETURN_OF_PREMIUM', amount: 50000, benefitDate: '2027-01-10', status: 'EXPECTED' },
+        ] }),
+        investment({ id: 'unknown', maturityDate: '2027-05-01', currentValue: 999999 }),
+        investment({ id: 'zero', benefits: [{ id: 3, investmentId: 'zero', benefitType: 'BONUS', amount: 0, benefitDate: '2027-06-01', status: 'EXPECTED' }] }),
+      ];
+      const annual = getAnnualMaturityOutlook(values);
+      expect(annual.map((point) => point.year)).toEqual([2026, 2027, 2028, 2029, 2030, 2031]);
+      expect(annual[0]).toMatchObject({ maturityAmount: 883000, benefitAmount: 0, total: 883000, unrecordedCount: 0 });
+      expect(annual[0].items).toHaveLength(1);
+      expect(annual[1]).toMatchObject({ maturityAmount: 0, benefitAmount: 50000, total: 50000, unrecordedCount: 1 });
+      expect(annual[1].items.find((item) => item.investmentId === 'unknown')?.amount).toBeNull();
+      expect(annual[1].items.find((item) => item.investmentId === 'zero')?.amount).toBe(0);
+      expect(getUpcomingMaturitiesAndBenefits(values, '30d').reduce((sum, item) => sum + (item.amount ?? 0), 0)).toBe(933000);
+    });
+
+    it('excludes received, cancelled, contingent, invalid and closed receipts while retaining overdue near-term benefits', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 13, 12));
+      const values = [investment({ maturityDate: '2026-12-20', benefits: [
+        { id: 1, investmentId: 'fund-1', benefitType: 'MATURITY', amount: 100, benefitDate: '2026-12-20', status: 'RECEIVED' },
+        { id: 2, investmentId: 'fund-1', benefitType: 'BONUS', amount: 20, benefitDate: '2026-12-01', status: 'EXPECTED' },
+        { id: 3, investmentId: 'fund-1', benefitType: 'MONEY_BACK', amount: 30, benefitDate: '2027-01-01', status: 'CANCELLED' },
+        { id: 4, investmentId: 'fund-1', benefitType: 'DEATH_BENEFIT', amount: 100000, benefitDate: '2027-01-01', status: 'EXPECTED' },
+        { id: 5, investmentId: 'fund-1', benefitType: 'SURRENDER', amount: 1000, benefitDate: '2027-01-01', status: 'EXPECTED' },
+        { id: 6, investmentId: 'fund-1', benefitType: 'BONUS', amount: 10, benefitDate: 'not-a-date', status: 'EXPECTED' },
+        { id: 7, investmentId: 'fund-1', benefitType: 'BONUS', amount: 15, benefitDate: '2027-01-01', status: 'EXPECTED', realizedEvents: [
+          { id: 1, investmentId: 'fund-1', eventType: 'BENEFIT_RECEIPT', eventDate: '2026-12-01', amount: 15, status: 'CONFIRMED' },
+        ] },
+      ] }), investment({ id: 'closed', status: 'closed', maturityDate: '2027-01-01' }),
+        investment({ id: 'cancelled-maturity', maturityDate: '2027-02-01', benefits: [
+          { id: 8, investmentId: 'cancelled-maturity', benefitType: 'MATURITY', amount: 20, benefitDate: '2027-02-01', status: 'CANCELLED' },
+        ] }),
+      ];
+      expect(getAnnualMaturityOutlook(values).flatMap((point) => point.items)).toEqual([]);
+      expect(getUpcomingMaturitiesAndBenefits(values, '30d').filter((item) => item.daysUntil < 0)).toMatchObject([{ amount: 20, daysUntil: -12 }]);
+      expect(getUpcomingMaturitiesAndBenefits(values, '30d').some((item) => item.benefitType === 'MATURITY')).toBe(false);
+    });
+
+    it('extends ten-year and all-known scopes without discarding empty intervening years', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 13, 12));
+      const values = [investment({ benefits: [
+        { id: 1, investmentId: 'fund-1', benefitType: 'MATURITY', amount: 100, benefitDate: '2036-12-31', status: 'EXPECTED' },
+        { id: 2, investmentId: 'fund-1', benefitType: 'MATURITY', amount: 200, benefitDate: '2039-01-01', status: 'EXPECTED' },
+      ] })];
+      expect(getAnnualMaturityOutlook(values, '5y').every((point) => point.total === 0)).toBe(true);
+      expect(getAnnualMaturityOutlook(values, '10y').at(-1)).toMatchObject({ year: 2036, total: 100 });
+      expect(getAnnualMaturityOutlook(values, 'all').at(-1)).toMatchObject({ year: 2039, total: 200 });
+      expect(getAnnualMaturityOutlook([],'all')).toMatchObject([{ year: 2026, total: 0, items: [] }]);
+    });
   });
 
   it('creates fiscal-year monthly series and maturity buckets', () => {

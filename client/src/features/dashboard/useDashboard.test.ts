@@ -47,6 +47,7 @@ describe('useDashboard', () => {
     expect(result.current.data).toEqual({
       transactions: [{ id: 1 }], goals: [{ id: 2 }], categories: [{ id: 3 }],
       accounts: [{ id: 4 }], investments: [{ id: 5 }], taxonomyNodes: [{ id: 6 }],
+      transactionsUnavailable: false, goalsUnavailable: false, accountsUnavailable: false,
     });
   });
 
@@ -57,8 +58,16 @@ describe('useDashboard', () => {
     const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.data).toMatchObject({ transactions: [], categories: [], goals: [{ id: 2 }] });
+    expect(result.current.data).toMatchObject({ transactions: [], transactionsUnavailable: true, categories: [], goals: [{ id: 2 }], goalsUnavailable: false });
     expect(result.current.error).toBeNull();
+  });
+
+  it('preserves unavailable goals and accounts instead of presenting empty success', async () => {
+    vi.mocked(getGoals).mockResolvedValue(null as never);
+    vi.mocked(getFinancialAccounts).mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => useDashboard(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data).toMatchObject({ goals: [], goalsUnavailable: true, accounts: [], accountsUnavailable: true, transactionsUnavailable: false });
   });
 
   it('notifies on a query-level failure', async () => {

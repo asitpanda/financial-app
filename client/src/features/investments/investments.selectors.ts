@@ -965,9 +965,8 @@ const formatBenefitType = (type: string) => {
   }
 };
 
-export const getUpcomingMaturitiesAndBenefits = (
+export const getExpectedMaturitiesAndBenefits = (
   investments: Investment[],
-  bucket: '30d' | '90d' | '180d' = '30d',
 ): InvestmentUpcomingBenefitItem[] => {
   const today = dayjs().startOf('day');
   const items: InvestmentUpcomingBenefitItem[] = [];
@@ -975,32 +974,26 @@ export const getUpcomingMaturitiesAndBenefits = (
   investments.forEach((investment) => {
     if (investment.status !== 'active' && investment.status !== 'matured') return;
     const treatment = getAccountingTreatment(investment);
-    if (treatment === 'PROTECTION_EXPENSE') return;
 
     const seenBenefitDates = new Set<string>();
+    const seenBenefitIds = new Set<string>();
 
     // 1. Explicit benefits array attached to product
     if (Array.isArray(investment.benefits)) {
       investment.benefits.forEach((benefit) => {
+        if (!benefit.benefitDate) return;
         const benefitDate = dayjs(benefit.benefitDate).startOf('day');
         if (!benefitDate.isValid()) return;
         if (benefit.benefitType === 'MATURITY') seenBenefitDates.add(benefitDate.format('YYYY-MM-DD'));
         if ((benefit.status ?? 'EXPECTED') !== 'EXPECTED') return;
+        if (benefit.realizedEvents?.some((event) => (event.status ?? 'CONFIRMED') === 'CONFIRMED')) return;
+        const benefitKey = String(benefit.id);
+        if (seenBenefitIds.has(benefitKey)) return;
+        seenBenefitIds.add(benefitKey);
 
         const daysUntil = benefitDate.diff(today, 'day');
-        // Non-overlapping exclusive bucket rules:
-        // 30 Days includes overdue expected benefits.
-        // 90 Days = 31..90
-        // 180 Days = 91..180
-        const inBucket =
-          bucket === '30d'
-            ? daysUntil <= 30
-            : bucket === '90d'
-              ? daysUntil >= 31 && daysUntil <= 90
-              : daysUntil >= 91 && daysUntil <= 180;
-
-        if (inBucket) {
-          items.push({
+        const amount = benefit.amount == null ? null : Number(benefit.amount);
+        items.push({
             id: `benefit-${benefit.id || benefit.benefitDate}-${investment.id}`,
             investmentId: investment.id,
             productName: investment.name,
@@ -1010,30 +1003,22 @@ export const getUpcomingMaturitiesAndBenefits = (
             accountingTreatment: treatment,
             benefitType: benefit.benefitType,
             benefitLabel: formatBenefitType(benefit.benefitType),
-            amount: Number(benefit.amount || 0),
+            amount: amount !== null && Number.isFinite(amount) && amount >= 0 ? amount : null,
             dueDate: benefit.benefitDate,
             daysUntil,
             status: benefit.status || 'EXPECTED',
-          });
-        }
+        });
       });
     }
 
     // 2. Investment maturityDate (deduplicated against MATURITY benefit on same date)
-    if (investment.maturityDate) {
+    if (investment.maturityDate && treatment !== 'PROTECTION_EXPENSE') {
       const maturityDate = dayjs(investment.maturityDate).startOf('day');
       const maturityDateStr = maturityDate.format('YYYY-MM-DD');
 
       if (maturityDate.isValid() && !seenBenefitDates.has(maturityDateStr)) {
         const daysUntil = maturityDate.diff(today, 'day');
-        const inBucket =
-          bucket === '30d'
-            ? daysUntil >= 0 && daysUntil <= 30
-            : bucket === '90d'
-              ? daysUntil >= 31 && daysUntil <= 90
-              : daysUntil >= 91 && daysUntil <= 180;
-
-        if (inBucket) {
+        if (daysUntil >= 0) {
           items.push({
             id: `maturity-${investment.id}`,
             investmentId: investment.id,
@@ -1055,6 +1040,47 @@ export const getUpcomingMaturitiesAndBenefits = (
   });
 
   return items.sort((a, b) => a.daysUntil - b.daysUntil);
+};
+
+export const getUpcomingMaturitiesAndBenefits = (
+  investments: Investment[],
+  bucket: '30d' | '90d' | '180d' = '30d',
+): InvestmentUpcomingBenefitItem[] => getExpectedMaturitiesAndBenefits(investments).filter((item) =>
+  bucket === '30d'
+    ? item.daysUntil <= 30
+    : bucket === '90d'
+      ? item.daysUntil >= 31 && item.daysUntil <= 90
+      : item.daysUntil >= 91 && item.daysUntil <= 180,
+);
+
+export type MaturityOutlookHorizon = '5y' | '10y' | 'all';
+
+export const getExpectedReceiptSummary = (items: InvestmentUpcomingBenefitItem[]) => items.reduce((stats, item) => {
+  if (item.amount === null) stats.unrecordedCount += 1;
+  else {
+    stats.total += item.amount;
+    if (item.benefitType === 'MATURITY') stats.maturityAmount += item.amount;
+    else stats.benefitAmount += item.amount;
+  }
+  return stats;
+}, { total: 0, maturityAmount: 0, benefitAmount: 0, unrecordedCount: 0 });
+
+export const getAnnualMaturityOutlook = (
+  investments: Investment[],
+  horizon: MaturityOutlookHorizon = '5y',
+) => {
+  const currentYear = dayjs().year();
+  const futureItems = getExpectedMaturitiesAndBenefits(investments).filter((item) =>
+    item.daysUntil >= 0 && item.benefitType !== 'DEATH_BENEFIT' && item.benefitType !== 'SURRENDER',
+  );
+  const lastYear = horizon === 'all'
+    ? Math.max(currentYear, ...futureItems.map((item) => dayjs(item.dueDate).year()))
+    : currentYear + (horizon === '5y' ? 5 : 10);
+  return Array.from({ length: lastYear - currentYear + 1 }, (_, index) => {
+    const year = currentYear + index;
+    const items = futureItems.filter((item) => dayjs(item.dueDate).year() === year);
+    return { year, items, ...getExpectedReceiptSummary(items) };
+  });
 };
 
 const getAnnualizedPremium = (investment: Investment): number => {

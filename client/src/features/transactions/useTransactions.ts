@@ -84,6 +84,7 @@ export const useCreateTransaction = () => {
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
     },
   });
 };
@@ -99,6 +100,7 @@ export const useUpdateTransaction = () => {
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
     },
   });
 };
@@ -120,6 +122,7 @@ export const useSaveTransaction = () => {
         queryClient.invalidateQueries({ queryKey: ["goals"] }),
         queryClient.invalidateQueries({ queryKey: ["goal"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] }),
       ]);
     },
   });
@@ -135,6 +138,7 @@ export const useRemoveTransaction = () => {
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
     },
   });
 };

@@ -119,4 +119,13 @@ export class FinancialAccountPrismaRepository implements IFinancialAccountDataSo
 
     return flows;
   }
+
+  async findHistoryTransactions(userId: number, accountIds: number[]) {
+    if (accountIds.length === 0) return [];
+    return this.prisma.transaction.findMany({
+      where: { userId, OR: [{ sourceAccountId: { in: accountIds } }, { destinationAccountId: { in: accountIds } }] },
+      select: { id: true, type: true, amount: true, date: true, sourceAccountId: true, destinationAccountId: true },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+    });
+  }
 }

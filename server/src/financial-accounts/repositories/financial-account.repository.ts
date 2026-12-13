@@ -34,4 +34,8 @@ export class FinancialAccountRepository {
   async sumTransactionFlows(accountIds: number[]) {
     return this.dataSource.sumTransactionFlows(accountIds);
   }
+
+  async findHistoryTransactions(userId: number, accountIds: number[]) {
+    return this.dataSource.findHistoryTransactions(userId, accountIds);
+  }
 }

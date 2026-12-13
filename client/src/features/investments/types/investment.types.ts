@@ -300,6 +300,7 @@ export interface InvestmentContributionScheduleProgress {
 		amount: number;
 	}>;
 	nextMonthPayments?: InvestmentContributionScheduleProgress["pendingPayments"];
+	nextMonthScheduledPayments?: InvestmentContributionScheduleProgress["pendingPayments"] | null;
 	currentPayments?: Array<{
 		investmentId: string | number;
 		planId: string | number;
@@ -377,6 +378,23 @@ export interface InvestmentWealthGrowthBreakdown {
 	unavailableReasons: string[];
 }
 
+export interface FinancialWealthProgression {
+	currency: string;
+	historyQuality: 'partial';
+	from: string | null;
+	to: string;
+	unavailableReasons: string[];
+	points: Array<{
+		date: string;
+		cashBalance: number | null;
+		investmentWealth: number | null;
+		overallWealth: number | null;
+		estimated: boolean;
+		onboardingCount: number;
+		unavailableReasons: string[];
+	}>;
+}
+
 export interface InvestmentDashboardWidgetResponse {
 	lifetimePerformance?: Array<{
 		currency: string;
@@ -411,6 +429,7 @@ export interface InvestmentDashboardWidgetResponse {
 		};
 		portfolioGrowth: { order: string[]; byKey: Record<string, InvestmentDashboardPoint> };
 		wealthGrowthBreakdown?: InvestmentWealthGrowthBreakdown[];
+		financialWealthProgression?: FinancialWealthProgression;
 		capitalDeployment: { order: string[]; byKey: Record<string, InvestmentDashboardPoint>; monthlyByYear?: Record<string, InvestmentDashboardPoint[]> };
 		sourceOfValue: InvestmentDashboardSummaryPayload['valueSourceSummary'];
 		assetTypePerformance: { rows: InvestmentDashboardCategoryPerformanceRow[] };

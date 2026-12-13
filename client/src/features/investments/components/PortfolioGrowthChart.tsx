@@ -1,4 +1,5 @@
 import { Box, Stack, Typography, useTheme } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import dayjs from "dayjs";
 import { useState } from "react";
 import AppButton from "../../../components/common/AppButton";
@@ -7,7 +8,6 @@ import {
   CHART_TOOLTIP_COLORS,
   INVESTMENT_CHART_SERIES_COLORS,
   getProfitLossTooltipHexColor,
-  PROFIT_LOSS_COLORS
 } from "../../../colors";
 
 interface PortfolioGrowthChartProps {
@@ -34,6 +34,22 @@ const createLinePath = (points: Array<{ x: number; y: number | null }>) => {
     connected = true;
     return `${path}${path ? " " : ""}${command} ${point.x} ${point.y}`;
   }, "");
+};
+
+const createAreaPath = (points: Array<{ x: number; y: number | null }>, baselineY: number) => {
+  const segments: Array<Array<{ x: number; y: number | null }>> = [];
+  let segment: Array<{ x: number; y: number | null }> = [];
+  points.forEach((point) => {
+    if (point.y === null) {
+      segment = [];
+      return;
+    }
+    if (segment.length === 0) segments.push(segment);
+    segment.push(point);
+  });
+  return segments.map((knownPoints) =>
+    `${createLinePath(knownPoints)} L ${knownPoints[knownPoints.length - 1].x} ${baselineY} L ${knownPoints[0].x} ${baselineY} Z`,
+  ).join(" ");
 };
 
 const getXAxisStep = (pointCount: number) => {
@@ -100,6 +116,10 @@ export default function PortfolioGrowthChart({
   const currentPath = createLinePath(
     points.map((point) => ({ x: point.x, y: point.yCurrent })),
   );
+  const currentAreaPath = createAreaPath(
+    points.map((point) => ({ x: point.x, y: point.yCurrent })),
+    baselineY,
+  );
   const investedPath = createLinePath(
     points.map((point) => ({ x: point.x, y: point.yInvested })),
   );
@@ -133,11 +153,6 @@ export default function PortfolioGrowthChart({
 
   return (
     <Stack spacing={2}>
-      {visibleData.some((item) => item.currentValueToDate == null || item.returnToDate == null) && (
-        <Typography variant="body2" color="text.secondary">
-          Portfolio value or P/L unavailable for some periods.
-        </Typography>
-      )}
       {!isYearlyView && (
         <Box>
           <AppButton variant="text" onClick={() => {
@@ -232,21 +247,12 @@ export default function PortfolioGrowthChart({
             strokeWidth="1"
           />
 
-          {points.slice(0, -1).map((point, index) => {
-            const nextPoint = points[index + 1];
-            if (point.yCurrent === null || nextPoint.yCurrent === null || point.returnToDate == null || nextPoint.returnToDate == null) return null;
-            return (
-              <polygon
-                key={`band-${point.label}`}
-                points={`${point.x},${point.yCurrent} ${nextPoint.x},${nextPoint.yCurrent} ${nextPoint.x},${nextPoint.yInvested} ${point.x},${point.yInvested}`}
-                fill={
-                  point.returnToDate >= 0
-                    ? PROFIT_LOSS_COLORS.gainFillSoft
-                    : PROFIT_LOSS_COLORS.lossFillSoft
-                }
-              />
-            );
-          })}
+          <path
+            d={currentAreaPath}
+            fill={alpha(INVESTMENT_CHART_SERIES_COLORS.currentValueHex, 0.12)}
+            aria-hidden="true"
+            style={{ pointerEvents: "none" }}
+          />
           <path
             d={currentPath}
             fill="none"

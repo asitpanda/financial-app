@@ -130,6 +130,33 @@ export class AnalyticsEngineService {
     ];
   }
 
+  calculateRecordedWealthHistory(facts: AnalyticsFacts, dates: Date[], asOf = new Date()) {
+    const investments = facts.investments.filter((investment) => investment.accountingTreatment !== 'PROTECTION_EXPENSE');
+    return dates.map((date) => {
+      if (investments.some((investment) => !investment.createdAt || !Number.isFinite(new Date(investment.createdAt).getTime()))) {
+        return { date: date.toISOString(), investmentWealth: null, estimated: false, onboardingCount: 0, unavailableReasons: ['Investment onboarding dates are unavailable.'] };
+      }
+      if (investments.length === 0) {
+        return { date: date.toISOString(), investmentWealth: 0, estimated: false, onboardingCount: 0, unavailableReasons: [] as string[] };
+      }
+      const period = this.buildWealthGrowthPeriod('recorded-history', 'Recorded history', date, asOf, { ...facts, investments });
+      const estimated = investments.some((investment) => {
+        if (new Date(investment.createdAt) > date || (investment.startDate && new Date(investment.startDate) > date) ||
+          (String(investment.status).toLowerCase() === 'closed' && investment.closedAt && new Date(investment.closedAt) <= date)) return false;
+        return this.resolveInvestmentPortfolioValue({ ...investment, totalInvested: 0 },
+          facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id)), date,
+          facts.events.filter((event) => String(event.investmentId) === String(investment.id))).source !== 'snapshot';
+      });
+      return {
+        date: date.toISOString(),
+        investmentWealth: period.openingWealth,
+        estimated,
+        onboardingCount: investments.filter((investment) => new Date(investment.createdAt).toISOString().slice(0, 10) === date.toISOString().slice(0, 10)).length,
+        unavailableReasons: period.unavailableReasons,
+      };
+    });
+  }
+
   private buildWealthGrowthPeriod(
     key: string, label: string, from: Date, to: Date, facts: AnalyticsFacts,
   ): WealthGrowthBreakdown {

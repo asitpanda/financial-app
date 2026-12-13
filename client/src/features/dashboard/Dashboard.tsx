@@ -1,6 +1,6 @@
 // @ts-nocheck
 import React, { useEffect, useMemo, useState } from "react";
-import { Alert } from "@mui/material";
+import { Alert, Box } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotificationStore } from "../../store/notificationStore";
 import { useDashboard } from "./useDashboard";
@@ -14,42 +14,30 @@ import { getFinancialAccounts } from "../accounts/financialAccounts.api";
 import { useSaveTransaction } from "../transactions/useTransactions";
 import { useSaveGoal } from "../goals/useGoals";
 import { createCategory } from "../categories/categories.api";
-import { getInvestmentCategoryOptions } from "../../utils/investmentHelpers";
+import { useInvestmentDashboardAnalytics } from "../investments/hooks/useInvestments";
 import { getRuntimeErrorMessage } from "../../utils/errorMessage";
 import { navigateTo } from "../../services/navigation";
 import {
-  DASHBOARD_ALL_TIME_BOUNDS,
   getDashboardAccountOverviewRows,
+  getDashboardCashSummary,
+  getDashboardRetirementBucketSummary,
   getDashboardActiveGoalsCount,
   getDashboardCategoryLookup,
-  getDashboardCategoryPieData,
-  getDashboardInvestmentSummary,
-  getDashboardMonthlySummary,
   getDashboardRecentTransactions,
   getDashboardSortedGoals,
   getDashboardVisibleGoals,
 } from "./dashboard.selectors";
 import DashboardAccountsSection from "./components/DashboardAccountsSection";
+import DashboardWealthProgressionSection from "./components/DashboardWealthProgressionSection";
 import DashboardGoalsOverviewSection from "./components/DashboardGoalsOverviewSection";
-import DashboardInvestmentsSection from "./components/DashboardInvestmentsSection";
+import DashboardCashAvailabilitySection from "./components/DashboardCashAvailabilitySection";
 import DashboardKpiStrip from "./components/DashboardKpiStrip";
 import DashboardMonthlySummarySection from "./components/DashboardMonthlySummarySection";
 import DashboardQuickActionsSection from "./components/DashboardQuickActionsSection";
 import DashboardRecentTransactionsSection from "./components/DashboardRecentTransactionsSection";
-import DashboardTopCategoriesSection from "./components/DashboardTopCategoriesSection";
+import DashboardRetirementWealthSection from "./components/DashboardRetirementWealthSection";
 
-const getTransactionType = (item) =>
-  String(item?.type || "").toUpperCase();
-const summarizeTransactions = (items) => {
-  const income = items
-    .filter((item) => getTransactionType(item) === "INCOME")
-    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-  const expense = items
-    .filter((item) => getTransactionType(item) === "EXPENSE")
-    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-
-  return { income, expense, balance: income - expense };
-};
+const DASHBOARD_SUMMARY_ROW_HEIGHT = 380;
 
 export default function Dashboard({ onOpenTransactionsFromDashboard }) {
   const queryClient = useQueryClient();
@@ -58,7 +46,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
   const [categories, setCategories] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [investments, setInvestments] = useState([]);
-  const [taxonomyNodes, setTaxonomyNodes] = useState([]);
+  const investmentAnalytics = useInvestmentDashboardAnalytics();
 
   const {
     data: dashboardData,
@@ -100,11 +88,6 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     setInvestments(
       Array.isArray(dashboardData.investments) ? dashboardData.investments : [],
     );
-    setTaxonomyNodes(
-      Array.isArray(dashboardData.taxonomyNodes)
-        ? dashboardData.taxonomyNodes
-        : [],
-    );
   }, [dashboardData]);
 
   useEffect(() => {
@@ -124,23 +107,15 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     [transactions],
   );
 
-  const totals = useMemo(() => {
-    return summarizeTransactions(transactions);
-  }, [transactions]);
-
   const accountOverviewRows = useMemo(() => {
     return getDashboardAccountOverviewRows(accounts, transactionCountByAccountId);
   }, [accounts, transactionCountByAccountId]);
 
-  const totalAccountBalance = useMemo(() => {
-    return accountOverviewRows.reduce((sum, row) => sum + row.balance, 0);
-  }, [accountOverviewRows]);
-
-  const categoryPieData = useMemo(() => {
-    return getDashboardCategoryPieData(transactions);
-  }, [transactions]);
-
-  const selectedPeriodLabel = "All Time";
+  const cashSummary = useMemo(
+    () => getDashboardCashSummary(accounts, dashboardData?.accountsUnavailable ?? false),
+    [accounts, dashboardData?.accountsUnavailable],
+  );
+  const retirementSummary = getDashboardRetirementBucketSummary(cashSummary, investmentAnalytics.data);
 
   const recentTransactions = useMemo(() => {
     return getDashboardRecentTransactions(transactions);
@@ -162,28 +137,6 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
   const activeGoalsCount = useMemo(() => {
     return getDashboardActiveGoalsCount(goals);
   }, [goals]);
-
-  const monthlySummary = useMemo(() => {
-    return getDashboardMonthlySummary(transactions, totals);
-  }, [transactions, totals]);
-
-  const categoryLabelMap = useMemo(() => {
-    const map = {};
-    getInvestmentCategoryOptions(taxonomyNodes)
-      .filter((opt) => opt.value !== "all")
-      .forEach((opt) => {
-        map[opt.value] = opt.label;
-      });
-    return map;
-  }, [taxonomyNodes]);
-
-  const investmentSummary = useMemo(() => {
-    return getDashboardInvestmentSummary(
-      investments,
-      DASHBOARD_ALL_TIME_BOUNDS,
-      categoryLabelMap,
-    );
-  }, [investments, categoryLabelMap]);
 
   const handleAddTransaction = async (payload) => {
     try {
@@ -273,6 +226,8 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     try {
       const nextAccounts = await getFinancialAccounts();
       setAccounts(Array.isArray(nextAccounts) ? nextAccounts : []);
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
       setError("");
       pushNotification({
         type: "success",
@@ -345,44 +300,42 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
       ) : null}
 
       <DashboardKpiStrip
-        balance={totalAccountBalance}
-        investmentSummary={investmentSummary}
+        cashSummary={cashSummary}
       />
 
-      <section className="grid grid-cols-1 gap-3 xl:grid-cols-4">
-        <DashboardAccountsSection
-          accountOverviewRows={accountOverviewRows}
-          onAddAccount={handleOpenAddAccount}
-          onEditAccount={handleOpenEditAccount}
-        />
+      <Box component="section" aria-label="Wealth progression and accounts" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
+        <Box sx={{ gridColumn: 'span 8', minWidth: 0 }}>
+          <DashboardWealthProgressionSection />
+        </Box>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
+          <DashboardAccountsSection
+            accountOverviewRows={accountOverviewRows}
+            unavailable={dashboardData?.accountsUnavailable ?? false}
+            onAddAccount={handleOpenAddAccount}
+            onEditAccount={handleOpenEditAccount}
+          />
+        </Box>
+      </Box>
 
-        <DashboardInvestmentsSection
-          investments={investments}
-          investmentSummary={investmentSummary}
-          onOpenInvestments={() => navigateTo("investments")}
-          onAddInvestment={handleOpenAddInvestmentDrawer}
-        />
-
-        <DashboardRecentTransactionsSection
-          recentTransactions={recentTransactions}
-          categoryLookup={categoryLookup}
-          onOpenTransactions={handleOpenTransactions}
-          onAddTransaction={handleOpenAddTransactionDrawer}
-        />
-      </section>
-
-      <section className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
-        <DashboardTopCategoriesSection
-          items={categoryPieData.items}
-          onViewAll={() => navigateTo("categories")}
-        />
-
+      <Box component="section" aria-label="Cash outlook, financial movements and goals" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
+          <DashboardCashAvailabilitySection height={DASHBOARD_SUMMARY_ROW_HEIGHT} cashSummary={cashSummary} loading={loading} onOpenInvestments={() => navigateTo('investments')} />
+        </Box>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardMonthlySummarySection
-          summary={monthlySummary}
-          selectedPeriodLabel={selectedPeriodLabel}
+          height={DASHBOARD_SUMMARY_ROW_HEIGHT}
+          transactions={transactions}
+          accounts={accounts}
+          unavailable={dashboardData?.transactionsUnavailable || dashboardData?.accountsUnavailable}
+          loading={loading}
+          asOf={investmentAnalytics.data?.responseContext.generatedAt ? new Date(investmentAnalytics.data.responseContext.generatedAt) : undefined}
+          timezone={investmentAnalytics.data?.responseContext.timezone}
+          onOpenTransactions={handleOpenTransactions}
         />
-
+        </Box>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardGoalsOverviewSection
+          height={DASHBOARD_SUMMARY_ROW_HEIGHT}
           goals={goals}
           visibleGoals={visibleGoals}
           activeGoalsCount={activeGoalsCount}
@@ -392,8 +345,29 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
             setShowGoalDrawer(true);
           }}
           onEditGoal={handleUpdateGoal}
+          unavailable={dashboardData?.goalsUnavailable}
+          loading={loading}
         />
+        </Box>
+      </Box>
 
+      <Box component="section" aria-label="Recent transactions, retirement wealth and quick actions" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
+          <DashboardRecentTransactionsSection recentTransactions={recentTransactions} categoryLookup={categoryLookup} unavailable={dashboardData?.transactionsUnavailable ?? false} onOpenTransactions={handleOpenTransactions} onAddTransaction={handleOpenAddTransactionDrawer} />
+        </Box>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
+          <DashboardRetirementWealthSection
+            bucket={retirementSummary.bucket}
+            currency={investmentAnalytics.data?.responseContext.currency}
+            monthlyPlannedFunding={retirementSummary.monthlyPlannedFunding}
+            fundingMonth={retirementSummary.fundingMonth}
+            wealthShare={retirementSummary.wealthShare}
+            loading={investmentAnalytics.isLoading}
+            unavailable={investmentAnalytics.isError || (!investmentAnalytics.isLoading && !investmentAnalytics.data?.widgets.assetTypePerformance)}
+            onOpenInvestments={() => navigateTo('investments')}
+          />
+        </Box>
+        <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardQuickActionsSection
           categories={categories}
           goals={goals}
@@ -407,7 +381,8 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
           onAddCategory={() => setShowAddCategory(true)}
           onAddInvestment={handleOpenAddInvestmentDrawer}
         />
-      </section>
+        </Box>
+      </Box>
 
       <AddTransactionModal
         open={showAddTx}

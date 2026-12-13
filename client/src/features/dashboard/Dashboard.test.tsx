@@ -1,9 +1,9 @@
 import { QueryClient, useQuery } from '@tanstack/react-query';
-import { renderWithProviders, screen, userEvent, waitFor } from '../../test/test-utils';
+import { renderWithProviders, screen, userEvent, waitFor, within } from '../../test/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Dashboard from './Dashboard';
 import { useDashboard } from './useDashboard';
-import { useInvestmentMetadata, useInvestmentReferenceData } from '../investments/hooks/useInvestments';
+import { useInvestmentDashboardAnalytics, useInvestmentMetadata, useInvestmentReferenceData } from '../investments/hooks/useInvestments';
 import { useSaveGoal } from '../goals/useGoals';
 import { saveTransaction } from '../transactions/transactions.service';
 import { createCategory } from '../categories/categories.api';
@@ -14,7 +14,7 @@ import { navigateTo } from '../../services/navigation';
 vi.mock('./useDashboard', () => ({ useDashboard: vi.fn() }));
 vi.mock('../investments/hooks/useInvestments', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../investments/hooks/useInvestments')>();
-  return { ...actual, useInvestmentMetadata: vi.fn(), useInvestmentReferenceData: vi.fn() };
+  return { ...actual, useInvestmentDashboardAnalytics: vi.fn(), useInvestmentMetadata: vi.fn(), useInvestmentReferenceData: vi.fn() };
 });
 vi.mock('../goals/useGoals', () => ({ useSaveGoal: vi.fn() }));
 vi.mock('../transactions/transactions.service', () => ({ saveTransaction: vi.fn() }));
@@ -70,6 +70,7 @@ const renderDashboard = (queryClient?: QueryClient) =>
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: undefined, isLoading: false, isError: false } as never);
     vi.mocked(useInvestmentMetadata).mockReturnValue({ data: { asset_configs: [] } } as never);
     vi.mocked(useInvestmentReferenceData).mockReturnValue({
       taxonomyNodes: [],
@@ -94,11 +95,21 @@ describe('Dashboard', () => {
     renderDashboard();
     expect(screen.getByText('Account Overview')).toBeInTheDocument();
     expect(screen.getByText('Goals Overview')).toBeInTheDocument();
+    expect(screen.getByText('Cash Availability Outlook')).toBeInTheDocument();
+    expect(screen.getByText('Financial Movement Summary')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Cash outlook, financial movements and goals' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Recent transactions, retirement wealth and quick actions' })).toBeInTheDocument();
+    expect(screen.getByText('Retirement Wealth')).toBeInTheDocument();
+    expect(screen.queryByText('Investment Snapshot')).not.toBeInTheDocument();
+    expect(screen.queryByText('Top Spending Categories')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Wealth progression and accounts' })).toBeInTheDocument();
+    expect(screen.getByText('Financial Wealth Progression')).toBeInTheDocument();
+    expect(screen.getByText('Recorded wealth history is not available yet.')).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getAllByRole('button', { name: 'Add Transaction' })[0]);
     await waitFor(() => expect(screen.getByText('Add at least one category before creating a transaction.')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Add Investments/ }));
+    await user.click(screen.getByRole('button', { name: /Add Investment/ }));
     expect(screen.getByText('Add at least one financial account before creating an investment.')).toBeInTheDocument();
   });
 
@@ -108,6 +119,34 @@ describe('Dashboard', () => {
     expect(await screen.findByText('Failed to load dashboard')).toBeInTheDocument();
   });
 
+  it('selects the Retirement asset-type bucket rather than another performance row', () => {
+    vi.mocked(useDashboard).mockReturnValue({ data: emptyData, loading: false, error: null } as never);
+    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({
+      isLoading: false, isError: false,
+      data: {
+        responseContext: { currency: 'INR' },
+        lifetimePerformance: [{ currency: 'INR', currentValue: 200 }],
+        widgets: {
+          kpis: { upcomingMaturity: { value: 0 } },
+          contributionSchedule: { nextMonth: '2027-01', nextMonthScheduledPayments: [{ investmentId: 12, planId: 7, dueDate: '2027-01-01', amount: 25 }] },
+          assetTypePerformance: { rows: [
+            { key: 'EQUITY', currentValue: 999, invested: 900, returnAmount: 99, returnPercentage: 11, holdings: 1 },
+            { key: 'RETIREMENT', currentValue: 110, invested: 100, returnAmount: 15, returnPercentage: 15, holdings: 2, investmentIds: [12] },
+          ] },
+        },
+      },
+    } as never);
+    renderDashboard();
+    const row = within(screen.getByRole('region', { name: 'Recent transactions, retirement wealth and quick actions' }));
+    expect(row.getByText('₹110')).toBeInTheDocument();
+    expect(row.getByText('₹100')).toBeInTheDocument();
+    expect(row.getByText('+₹15 (15.0%)')).toBeInTheDocument();
+    expect(row.getByText('₹25')).toBeInTheDocument();
+    expect(row.getByText('55.0%')).toBeInTheDocument();
+    expect(row.getByRole('progressbar', { name: 'Retirement share of financial wealth' })).toBeInTheDocument();
+    expect(row.queryByText('₹999')).not.toBeInTheDocument();
+  });
+
   it('passes prefetched transactions through the dashboard navigation callback', async () => {
     const user = userEvent.setup();
     const onOpenTransactionsFromDashboard = vi.fn();
@@ -115,22 +154,29 @@ describe('Dashboard', () => {
     vi.mocked(useDashboard).mockReturnValue({ data: { ...emptyData, transactions: [transaction] }, loading: false, error: null } as never);
     renderWithProviders(<Dashboard onOpenTransactionsFromDashboard={onOpenTransactionsFromDashboard} />);
 
-    await user.click(screen.getAllByRole('button', { name: 'View All' })[0]);
+    await user.click(screen.getByRole('button', { name: 'View Transactions' }));
+    expect(onOpenTransactionsFromDashboard).toHaveBeenCalledWith({
+      prefetchedTransactions: [expect.objectContaining({ id: 'tx-1' })],
+      prefillFilter: null,
+    });
+    await user.click(within(screen.getByRole('region', { name: 'Recent transactions, retirement wealth and quick actions' })).getByRole('button', { name: 'View All' }));
+    expect(onOpenTransactionsFromDashboard).toHaveBeenCalledTimes(2);
     expect(onOpenTransactionsFromDashboard).toHaveBeenCalledWith({
       prefetchedTransactions: [expect.objectContaining({ id: 'tx-1' })],
       prefillFilter: null,
     });
   });
 
-  it('navigates from the investment and category overview actions', async () => {
+  it('navigates from the cash outlook and goal overview actions', async () => {
     const user = userEvent.setup();
     vi.mocked(useDashboard).mockReturnValue({ data: emptyData, loading: false, error: null } as never);
     renderDashboard();
 
-    await user.click(screen.getByRole('button', { name: 'Open Investments' }));
-    await user.click(screen.getAllByRole('button', { name: 'View All' })[1]);
+    await user.click(within(screen.getByRole('region', { name: 'Cash outlook, financial movements and goals' })).getByRole('button', { name: 'View Investments' }));
+    await user.click(within(screen.getByRole('region', { name: 'Recent transactions, retirement wealth and quick actions' })).getByRole('button', { name: 'View Investments' }));
+    await user.click(within(screen.getByRole('region', { name: 'Cash outlook, financial movements and goals' })).getByRole('button', { name: 'View All' }));
     expect(navigateTo).toHaveBeenCalledWith('investments');
-    expect(navigateTo).toHaveBeenCalledWith('categories');
+    expect(navigateTo).toHaveBeenCalledWith('goals');
   });
 
   it('keeps the category drawer open and returns an API error', async () => {
@@ -187,13 +233,17 @@ describe('Dashboard', () => {
 
   it('refreshes accounts after the account drawer reports an update', async () => {
     const user = userEvent.setup();
+    const queryClient = new QueryClient();
+    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
     vi.mocked(getFinancialAccounts).mockResolvedValue([{ id: 'account-1', displayName: 'Savings' }] as never);
     vi.mocked(useDashboard).mockReturnValue({ data: { ...emptyData, accounts: [{ id: 'account-1', displayName: 'Savings' }] }, loading: false, error: null } as never);
-    renderDashboard();
+    renderDashboard(queryClient);
 
     await user.click(screen.getByRole('button', { name: /Add Account/ }));
     await user.click(screen.getByRole('button', { name: 'Refresh Account' }));
     await waitFor(() => expect(getFinancialAccounts).toHaveBeenCalled());
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['investments', 'dashboard'] });
   });
 
   it('creates an investment and closes its drawer', async () => {
@@ -203,7 +253,7 @@ describe('Dashboard', () => {
     vi.mocked(useDashboard).mockReturnValue({ data: { ...emptyData, accounts: [{ id: '1', name: 'Savings' }] }, loading: false, error: null } as never);
     renderDashboard();
 
-    await user.click(screen.getByRole('button', { name: /Add Investments/ }));
+    await user.click(screen.getByRole('button', { name: /Add Investment/ }));
     await user.click(screen.getByRole('button', { name: 'Submit Investment' }));
     await waitFor(() => expect(createInvestment).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Index Fund', accountId: 1 }),

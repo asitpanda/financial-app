@@ -152,6 +152,7 @@ requires no SQL execution.
 - The wealth bridge uses existing holding creation dates, dated events, snapshots and closure evidence. Its onboarding baseline is creation-day closing wealth in UTC, not historical principal or policy coverage. Missing dated evidence is unavailable; runtime estimates are never persisted. Existing mutable records do not certify complete history or reconstruct knowledge before later corrections. No database entities, artificial snapshots or additional manual inputs are introduced.
 - Confirmed withdrawals and benefit receipts are external receipts; retained
   income remains inside the investment. Expected benefits/plans are not balances.
+- Main Dashboard financial wealth history is a derived, partial recorded-history read, not a new entity. Opening account balances are documented as cash present at account creation; the supported series begins after the current eligible-account cohort's latest creation day, using dated linked activity and the shared Investment wealth resolver. It does not reconstruct earlier balances or immutable historical knowledge. Missing evidence and incompatible currencies remain unavailable; current balances are not copied into past dates. No schema changes or persisted estimates are introduced.
 - Valuations accept zero. Funding adjustments change the derived current estimate,
   not the original snapshot; future facts are excluded from current calculations.
 - New withdrawals use `INVESTMENT` transactions. Old income-classified withdrawals

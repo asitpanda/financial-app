@@ -11,6 +11,7 @@ function createService() {
     update: vi.fn(),
     delete: vi.fn(),
     sumTransactionFlows: vi.fn(),
+    findHistoryTransactions: vi.fn().mockResolvedValue([]),
   };
 
   return {
@@ -145,6 +146,70 @@ describe('FinancialAccountsService', () => {
 
       await expect(service.getCurrentBalance(account())).resolves.toBe(150);
       expect(repository.sumTransactionFlows).toHaveBeenCalledWith([1]);
+    });
+  });
+
+  describe('getRecordedBalanceHistory', () => {
+    const asOf = new Date('2026-01-31T23:59:59.999Z');
+
+    it('starts after all active accounts are onboarded and cancels internal transfers', async () => {
+      repository.findAll.mockResolvedValue([
+        account(), account({ id: 2, openingBalance: 200, createdAt: new Date('2026-01-15') }),
+        account({ id: 3, openingBalance: 1000, isActive: false }),
+      ]);
+      repository.findHistoryTransactions.mockResolvedValue([
+        { id: 1, type: 'INCOME', amount: 100, date: new Date('2026-01-16'), sourceAccountId: null, destinationAccountId: 1 },
+        { id: 2, type: 'TRANSFER', amount: 50, date: new Date('2026-01-17'), sourceAccountId: 1, destinationAccountId: 2 },
+        { id: 3, type: 'EXPENSE', amount: 30, date: new Date('2026-01-18'), sourceAccountId: 2, destinationAccountId: null },
+        { id: 4, type: 'INVESTMENT', amount: 40, date: new Date('2026-01-19'), sourceAccountId: 1, destinationAccountId: null },
+      ]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(repository.findAll).toHaveBeenCalledWith('42');
+      expect(repository.findHistoryTransactions).toHaveBeenCalledWith(42, [1, 2]);
+      expect(history).toMatchObject({ currency: 'USD', historyQuality: 'partial', from: '2026-01-15T23:59:59.999Z', unavailableReasons: [] });
+      expect(history.points).toEqual([
+        { date: '2026-01-15T23:59:59.999Z', cashBalance: 300 },
+        { date: asOf.toISOString(), cashBalance: 330 },
+      ]);
+    });
+
+    it('preserves zero balances and does not invent cash before onboarding', async () => {
+      repository.findAll.mockResolvedValue([account({ openingBalance: 0, createdAt: new Date('2026-01-10') })]);
+      const history = await service.getRecordedBalanceHistory(42, [new Date('2026-01-01'), new Date('2026-01-20')], asOf);
+      expect(history.points.map((point) => point.cashBalance)).toEqual([0, 0, 0]);
+      expect(history.points[0].date).toBe('2026-01-10T23:59:59.999Z');
+    });
+
+    it('keeps unknown cash distinct from zero when activity amounts are missing', async () => {
+      repository.findAll.mockResolvedValue([account()]);
+      repository.findHistoryTransactions.mockResolvedValue([{ id: 1, type: 'INCOME', amount: null, date: new Date('2026-01-02'), destinationAccountId: 1 }]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points.every((point) => point.cashBalance === null)).toBe(true);
+      expect(history.unavailableReasons).toContain('Recorded account activity contains missing dates or amounts.');
+    });
+
+    it('does not claim current reconciliation when stored balances include future activity', async () => {
+      repository.findAll.mockResolvedValue([account()]);
+      repository.findHistoryTransactions.mockResolvedValue([{ id: 1, type: 'INCOME', amount: 50, date: new Date('2026-02-01'), destinationAccountId: 1 }]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points[0].cashBalance).toBe(100);
+      expect(history.points[history.points.length - 1].cashBalance).toBeNull();
+      expect(history.unavailableReasons[0]).toMatch(/future-dated/);
+    });
+
+    it('rejects cross-currency aggregation before reading account activity', async () => {
+      repository.findAll.mockResolvedValue([account(), account({ id: 2, currency: 'INR' })]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points).toEqual([]);
+      expect(history.unavailableReasons).toContain('Account currencies cannot be combined without conversion.');
+      expect(repository.findHistoryTransactions).not.toHaveBeenCalled();
+    });
+
+    it('does not use an unknown account onboarding date as a historical baseline', async () => {
+      repository.findAll.mockResolvedValue([account({ createdAt: new Date('invalid') })]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points).toEqual([]);
+      expect(history.from).toBeNull();
     });
   });
 });

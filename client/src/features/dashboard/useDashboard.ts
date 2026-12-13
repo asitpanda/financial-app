@@ -32,9 +32,12 @@ const loadDashboardPageData = async () => {
 
   return {
     transactions: Array.isArray(transactions) ? transactions : [],
+    transactionsUnavailable: transactionsResult.status === 'rejected' || !Array.isArray(transactionsResult.value),
     goals: Array.isArray(goals) ? goals : [],
+    goalsUnavailable: goalsResult.status === 'rejected' || !Array.isArray(goalsResult.value),
     categories: Array.isArray(categories) ? categories : [],
     accounts: Array.isArray(accounts) ? accounts : [],
+    accountsUnavailable: accountsResult.status === 'rejected' || !Array.isArray(accountsResult.value),
     investments: Array.isArray(investments) ? investments : [],
     taxonomyNodes: Array.isArray(taxonomyNodes) ? taxonomyNodes : [],
   };

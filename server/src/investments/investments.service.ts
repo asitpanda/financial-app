@@ -37,6 +37,7 @@ import { buildPage } from '../common/listing/listing.utils';
 import type { InvestmentListQuery } from './investment.types';
 import { InvestmentBenefitsService } from '../investment-benefits/investment-benefits.service';
 import type { InvestmentBenefitRecord } from '../investment-benefits/investment-benefit.types';
+import { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 
 @Injectable()
 export class InvestmentsService {
@@ -49,6 +50,7 @@ export class InvestmentsService {
     private readonly workflows: FinancialWorkflowRepository,
     private readonly analyticsEngine: AnalyticsEngineService,
     private readonly investmentBenefitsService: InvestmentBenefitsService,
+    private readonly financialAccountsService: FinancialAccountsService,
   ) {}
 
   private async getInvestmentAssetTypeConfigByCode(assetType: string | null | undefined, session = this.workflows.read()) {
@@ -1634,6 +1636,24 @@ export class InvestmentsService {
       }
     }
 
+    const nextMonthScheduledPayments: InvestmentContributionScheduleProgress['pendingPayments'] = [];
+    let incompleteScheduledFunding = false;
+    for (const [key, occurrence] of occurrences) {
+      if (occurrence.dueDate < this.toDateOnlyString(nextMonthStart) || occurrence.dueDate > this.toDateOnlyString(nextMonthEnd)) continue;
+      if (skippedOccurrences.has(key) && !confirmedPayments.has(key)) continue;
+      if (occurrence.investmentId == null || occurrence.planId == null) {
+        incompleteScheduledFunding = true;
+        continue;
+      }
+      nextMonthScheduledPayments.push({
+        investmentId: occurrence.investmentId,
+        planId: occurrence.planId,
+        dueDate: occurrence.dueDate,
+        amount: occurrence.amount,
+      });
+    }
+    const scheduledFunding = incompleteScheduledFunding ? null : nextMonthScheduledPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate));
+
     for (const [key, payment] of confirmedPayments) {
       if (!occurrences.has(key) && payment.dueDate >= this.toDateOnlyString(window.startDate)) {
         occurrences.set(key, {
@@ -1722,6 +1742,7 @@ export class InvestmentsService {
         cashNeeded: null,
         nextMonth,
         nextMonthCashNeeded: hasMissingNextMonthAmount ? null : nextMonthCashNeeded,
+        nextMonthScheduledPayments: scheduledFunding,
         pendingPayments: [],
         currentPayments: currentPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
         nextMonthPayments: hasMissingNextMonthAmount ? [] : nextMonthPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
@@ -1741,6 +1762,7 @@ export class InvestmentsService {
       cashNeeded: balance + arrears,
       nextMonth,
       nextMonthCashNeeded: hasMissingNextMonthAmount ? null : nextMonthCashNeeded,
+      nextMonthScheduledPayments: scheduledFunding,
       pendingPayments: pendingPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
       currentPayments: currentPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
       nextMonthPayments: hasMissingNextMonthAmount ? [] : nextMonthPayments.sort((left, right) => left.dueDate.localeCompare(right.dueDate)),
@@ -1835,6 +1857,41 @@ export class InvestmentsService {
     const insuranceValue = investments.filter((investment) => investment.accountingTreatment === 'INSURANCE_SAVINGS')
       .reduce((total, investment) => total + investment.currentValue, 0);
     const portfolioSummary = lifetimePerformance.length === 1 ? lifetimePerformance[0] : null;
+    const eligibleHistoryInvestments = recordedInvestments.filter((investment) => investment.accountingTreatment !== 'PROTECTION_EXPENSE');
+    const historyDates = eligibleHistoryInvestments.flatMap((investment) => [investment.createdAt, investment.closedAt]
+      .filter((date) => date != null)
+      .map((date) => {
+        const reportingDate = new Date(date as Date);
+        reportingDate.setUTCHours(23, 59, 59, 999);
+        return new Date(Math.min(reportingDate.getTime(), asOf.getTime()));
+      }));
+    const cashHistory = await this.financialAccountsService.getRecordedBalanceHistory(userId, historyDates, asOf);
+    const historyCurrencies = new Set(eligibleHistoryInvestments.map((investment) => investment.currency.toUpperCase()));
+    if (cashHistory.currency) historyCurrencies.add(cashHistory.currency);
+    const historyCurrency = historyCurrencies.size === 1 ? [...historyCurrencies][0] : cashHistory.currency ?? 'INR';
+    const incompatibleHistory = historyCurrencies.size > 1;
+    const investmentHistory = this.analyticsEngine.calculateRecordedWealthHistory({ ...allFacts, investments: recordedInvestments }, cashHistory.points.map((point) => new Date(point.date)), asOf);
+    const financialWealthProgression = {
+      currency: historyCurrency,
+      historyQuality: 'partial',
+      from: cashHistory.from,
+      to: asOf.toISOString(),
+      unavailableReasons: [...cashHistory.unavailableReasons, ...(incompatibleHistory ? ['Recorded wealth currencies cannot be combined without conversion.'] : [])],
+      points: cashHistory.points.map((point, index) => {
+        const investment = investmentHistory[index];
+        const cashBalance = incompatibleHistory ? null : point.cashBalance;
+        const investmentWealth = incompatibleHistory ? null : investment.investmentWealth;
+        return {
+          date: point.date,
+          cashBalance,
+          investmentWealth,
+          overallWealth: cashBalance == null || investmentWealth == null ? null : cashBalance + investmentWealth,
+          estimated: investment.estimated,
+          onboardingCount: investment.onboardingCount,
+          unavailableReasons: investment.unavailableReasons,
+        };
+      }),
+    };
     const byKey = points.reduce<Record<string, typeof points[number]>>((result, point) => {
       result[point.period.key] = point;
       return result;
@@ -1889,6 +1946,7 @@ export class InvestmentsService {
           byKey: Object.fromEntries(monthlyPoints.map(({ capitalAdditions, ...point }) => [point.period.key, point])),
         },
         wealthGrowthBreakdown: this.analyticsEngine.calculateWealthGrowth(allFacts, asOf),
+        financialWealthProgression,
         capitalDeployment: {
           order: points.map((point) => point.period.key),
           byKey,

@@ -1,7 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FinancialAccountMockRepository } from './financial-account.mock.repository';
+import { mockTransactionsStore } from '../../mockdata';
 
 describe('FinancialAccountMockRepository', () => {
+  describe('findHistoryTransactions', () => {
+    it('filters activity by owner and account and preserves chronological records', async () => {
+      const ids = [990001, 990002, 990003];
+      mockTransactionsStore.push(
+        { id: ids[0], userId: 9300, type: 'EXPENSE', amount: 50, date: new Date('2026-01-05'), sourceAccountId: 9900 } as never,
+        { id: ids[1], userId: 9300, type: 'INCOME', amount: 100, date: new Date('2026-01-01'), destinationAccountId: 9900 } as never,
+        { id: ids[2], userId: 9400, type: 'INCOME', amount: 900, date: new Date('2026-01-01'), destinationAccountId: 9900 } as never,
+      );
+      try {
+        const repository = new FinancialAccountMockRepository();
+        const records = await repository.findHistoryTransactions(9300, [9900]);
+        expect(records.map((record) => record.id)).toEqual([ids[1], ids[0]]);
+        expect(records[0]).toMatchObject({ sourceAccountId: null, destinationAccountId: 9900, amount: 100 });
+        expect(records[0].date).toBeInstanceOf(Date);
+        await expect(repository.findHistoryTransactions(9300, [])).resolves.toEqual([]);
+      } finally {
+        for (const id of ids) {
+          const index = mockTransactionsStore.findIndex((record) => record.id === id);
+          if (index >= 0) mockTransactionsStore.splice(index, 1);
+        }
+      }
+    });
+  });
+
   describe('create', () => {
     it('creates an owned account and supplies defaults for optional fields', async () => {
       const repository = new FinancialAccountMockRepository();

@@ -12,7 +12,7 @@ function createRepository() {
       update: vi.fn(),
       delete: vi.fn(),
     },
-    transaction: { groupBy: vi.fn() },
+    transaction: { groupBy: vi.fn(), findMany: vi.fn() },
   };
 
   return {
@@ -43,6 +43,28 @@ describe('FinancialAccountPrismaRepository', () => {
 
   beforeEach(() => {
     ({ repository, prisma } = createRepository());
+  });
+
+  describe('findHistoryTransactions', () => {
+    it('reads only owner-scoped account activity in chronological order', async () => {
+      prisma.transaction.findMany.mockResolvedValue([]);
+      await expect(repository.findHistoryTransactions(42, [7, 8])).resolves.toEqual([]);
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+        where: { userId: 42, OR: [{ sourceAccountId: { in: [7, 8] } }, { destinationAccountId: { in: [7, 8] } }] },
+        select: { id: true, type: true, amount: true, date: true, sourceAccountId: true, destinationAccountId: true },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      });
+    });
+
+    it('does not read unrelated transactions when no accounts are eligible', async () => {
+      await expect(repository.findHistoryTransactions(42, [])).resolves.toEqual([]);
+      expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed history read instead of reporting empty activity', async () => {
+      prisma.transaction.findMany.mockRejectedValue(new Error('History unavailable'));
+      await expect(repository.findHistoryTransactions(42, [7])).rejects.toThrow('History unavailable');
+    });
   });
 
   describe('create', () => {

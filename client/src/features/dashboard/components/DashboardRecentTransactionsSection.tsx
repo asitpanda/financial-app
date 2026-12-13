@@ -1,22 +1,25 @@
 import Icon from "@mdi/react";
-import { Box } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { SectionCard } from "../../../components/common";
 import { getIconPathByKey } from "../../../constants/categoryIcons";
 import type { CategoryRecord } from "../../categories/categories.types";
 import type { TransactionRecord } from "../../transactions/transaction.types";
-import { getProfitLossHexColor } from "../../../colors";
 import { alpha, useTheme } from "@mui/material/styles";
 
 interface DashboardRecentTransactionsSectionProps {
+  height?: number;
+  unavailable?: boolean;
   recentTransactions: TransactionRecord[];
   categoryLookup: Map<string, CategoryRecord>;
   onOpenTransactions: () => void;
   onAddTransaction: () => void;
 }
 
-const DEFAULT_TX_ICON_BY_TYPE: Record<"income" | "expense", string> = {
-  income: "briefcase",
-  expense: "cart",
+const TRANSACTION_PRESENTATION = {
+  INCOME: { label: "Income", icon: "briefcase", sign: "+" },
+  EXPENSE: { label: "Expense", icon: "cart", sign: "-" },
+  TRANSFER: { label: "Transfer", icon: "cash", sign: "" },
+  INVESTMENT: { label: "Investment activity", icon: "briefcase", sign: "" },
 };
 
 import { useCurrencyFormatter } from "../../../utils/currency";
@@ -26,6 +29,8 @@ const getTransactionId = (transaction: TransactionRecord) =>
   transaction?._id || transaction?.id;
 
 export default function DashboardRecentTransactionsSection({
+  height,
+  unavailable = false,
   recentTransactions,
   categoryLookup,
   onOpenTransactions,
@@ -33,60 +38,55 @@ export default function DashboardRecentTransactionsSection({
 }: DashboardRecentTransactionsSectionProps) {
   const theme = useTheme();
   const formatCurrency = useCurrencyFormatter();
-  const formatShortDate = useDateFormatter();
+  const formatShortDate = useDateFormatter("Unavailable");
 
   return (
-    <SectionCard height="auto"
+    <SectionCard height={height}
       title="Recent Transactions"
+      info="Latest 10 recorded transactions, with their recorded dates and amounts. Scroll to see more entries. Transfers and investment activity remain distinct from ordinary income and expenses. Missing amounts or dates are unavailable, not zero or today's date."
       action={
-        <button
-          type="button"
+        <Button
+          size="small"
           onClick={onOpenTransactions}
-          className="text-sm font-semibold transition"
-          style={{ color: theme.palette.primary.main }}
+          sx={{ height: 32 }}
         >
           View All
-        </button>
+        </Button>
       }
-      className="h-full xl:col-span-1"
-      sx={{ boxShadow: 1 }}
-      empty={recentTransactions.length === 0}
+      empty={!unavailable && recentTransactions.length === 0}
       emptyState={{
-        title: "No transactions in this period",
-        description:
-          "Add an income or expense to start building recent activity for the selected period.",
+        title: "No recent transactions",
+        description: "No recorded transactions are available.",
         actionLabel: "Add Transaction",
         onAction: onAddTransaction,
       }}
     >
-      <Box sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'divider' } }}>
+      {unavailable ? <Alert severity="error">Transactions could not be loaded.</Alert> : <Box sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'divider' } }}>
         {recentTransactions.map((transaction) => {
-          const amount = Number(transaction.amount) || 0;
-             const isExpense = transaction.type === "EXPENSE";
-             const transactionType = isExpense ? "expense" : "income";
-          const matchedCategory = categoryLookup.get(
+          const amount = transaction.amount;
+          const presentation = TRANSACTION_PRESENTATION[transaction.type] ?? { label: "Transaction", icon: "cash", sign: "" };
+          const matchedCategory = categoryLookup.get(String(transaction.categoryId ?? "").trim().toLowerCase()) ?? categoryLookup.get(
             String(transaction.category || transaction.categoryId || "")
               .trim()
               .toLowerCase(),
           );
-             const iconKey = matchedCategory?.icon || DEFAULT_TX_ICON_BY_TYPE[transactionType] || "cash";
+           const iconKey = matchedCategory?.icon || presentation.icon;
           const iconPath =
             getIconPathByKey(iconKey) || getIconPathByKey("cash") || "";
-          const iconContainerStyle = matchedCategory?.color
-            ? { backgroundColor: matchedCategory.color, color: theme.palette.getContrastText(matchedCategory.color) }
-            : {
-                backgroundColor: alpha(isExpense ? theme.palette.error.main : theme.palette.success.main, 0.12),
-                color: isExpense ? theme.palette.error.main : theme.palette.success.main,
-              };
+          const categoryColor = matchedCategory?.color || theme.palette.primary.main;
+          const iconContainerStyle = {
+            backgroundColor: alpha(categoryColor, 0.12),
+            color: categoryColor,
+          };
 
           return (
-            <div
+            <Box
               key={getTransactionId(transaction)}
-              className="flex items-center justify-between gap-3 py-4 first:pt-1 last:pb-1"
+              sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, py: 2, pr: 2 }}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className="flex h-10 w-10 items-center justify-center rounded-2xl text-base font-semibold"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-base font-semibold"
                   style={iconContainerStyle}
                 >
                   <Icon path={iconPath} size={0.82} color="currentColor" />
@@ -96,28 +96,24 @@ export default function DashboardRecentTransactionsSection({
                        {transaction.categoryLabelSnapshot || transaction.category || "Transaction"}
                   </div>
                   <div className="text-xs" style={{ color: theme.palette.text.secondary }}>
-                       {isExpense ? "Expense" : "Income"}
+                      {presentation.label}
                   </div>
                 </div>
               </div>
-              <div className="text-right">
-                <div
-                  className="text-sm font-semibold"
-                  style={{ color: getProfitLossHexColor(isExpense ? -amount : amount, "gain") }}
-                >
-                  {isExpense ? "-" : "+"}
-                  {formatCurrency(amount)}
-                </div>
+              <Box sx={{ minWidth: 0, flexShrink: 0, maxWidth: '55%', textAlign: 'right', overflowWrap: 'anywhere' }}>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {amount != null && Number.isFinite(amount) ? `${presentation.sign}${formatCurrency(amount)}` : "Unavailable"}
+                </Typography>
                 <div className="mt-1 text-xs" style={{ color: theme.palette.text.secondary }}>
                   {formatShortDate(
-                    transaction.date || transaction.createdAt || Date.now(),
+                    transaction.date,
                   )}
                 </div>
-              </div>
-            </div>
+              </Box>
+            </Box>
           );
         })}
-      </Box>
+      </Box>}
     </SectionCard>
   );
 }

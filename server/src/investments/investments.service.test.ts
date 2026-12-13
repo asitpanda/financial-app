@@ -9,6 +9,7 @@ import { ValuationSnapshotsService } from '../valuation-snapshots/valuation-snap
 import { AnalyticsEngineService } from './analytics/analytics-engine.service';
 import { InvestmentRepository } from './repositories/investment.repository';
 import type { InvestmentBenefitsService } from '../investment-benefits/investment-benefits.service';
+import type { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 import { InvestmentsService } from './investments.service';
 
 function createService() {
@@ -36,12 +37,14 @@ function createService() {
   };
   const valuationSnapshotsService = { findAllByInvestment: vi.fn().mockResolvedValue([]) };
   const investmentBenefitsService = { findAll: vi.fn().mockResolvedValue([]) };
+  const financialAccountsService = { getRecordedBalanceHistory: vi.fn().mockResolvedValue({ currency: null, historyQuality: 'partial', from: null, points: [], unavailableReasons: [] }) };
   const portfolioEngine = new AnalyticsEngineService({} as never, {} as never);
   const analyticsEngine = {
     deriveEventValuation: vi.fn().mockReturnValue(null),
     loadFacts: vi.fn().mockResolvedValue({ events: [], snapshots: [] }),
     calculate: vi.fn().mockResolvedValue([]),
     calculateWealthGrowth: vi.fn().mockReturnValue([]),
+    calculateRecordedWealthHistory: vi.fn().mockReturnValue([]),
     resolveInvestmentValueAtDate: vi.fn().mockReturnValue({ value: 125, source: 'snapshot' }),
     resolveInvestmentPortfolioValue: vi.fn(portfolioEngine.resolveInvestmentPortfolioValue.bind(portfolioEngine)),
   };
@@ -75,6 +78,7 @@ function createService() {
       prisma as unknown as PrismaService,
       analyticsEngine as unknown as AnalyticsEngineService,
       investmentBenefitsService as unknown as InvestmentBenefitsService,
+      financialAccountsService as unknown as FinancialAccountsService,
     ),
     repository,
     assetTaxonomyRepository,
@@ -82,6 +86,7 @@ function createService() {
     investmentEventsService,
     valuationSnapshotsService,
     investmentBenefitsService,
+    financialAccountsService,
     analyticsEngine,
     prisma,
     transaction,
@@ -404,6 +409,31 @@ describe('InvestmentsService', () => {
   });
 
   describe('getDashboardAnalytics', () => {
+    it('reconciles recorded wealth points with shared portfolio valuation and cash', async () => {
+      const dependencies = createService();
+      const rows = [{ ...createInput(), id: 12, createdAt: new Date('2026-01-01'), accountingTreatment: 'INVESTMENT' }];
+      const events = [{ investmentId: 12, eventType: InvestmentEventType.CONTRIBUTION, status: 'CONFIRMED', eventDate: new Date('2026-01-01'), amount: 100 }];
+      dependencies.repository.findAll.mockResolvedValue(rows);
+      dependencies.repository.findAllForPortfolio.mockResolvedValue(rows);
+      dependencies.analyticsEngine.loadFacts.mockResolvedValue({ investments: rows, events, snapshots: [{ investmentId: 12, snapshotDate: new Date('2026-01-01'), marketValue: 120 }] });
+      const engine = new AnalyticsEngineService({} as never, {} as never);
+      dependencies.analyticsEngine.calculateRecordedWealthHistory.mockImplementation(engine.calculateRecordedWealthHistory.bind(engine));
+      dependencies.financialAccountsService.getRecordedBalanceHistory.mockResolvedValue({
+        currency: 'USD', historyQuality: 'partial', from: '2026-01-01T23:59:59.999Z', unavailableReasons: [],
+        points: [{ date: '2026-01-31T23:59:59.999Z', cashBalance: 300 }],
+      });
+      const response = await dependencies.service.getDashboardAnalytics(42) as {
+        lifetimePerformance: Array<{ currentValue: number }>;
+        widgets: { financialWealthProgression: { historyQuality: string; points: Array<{ cashBalance: number; investmentWealth: number; overallWealth: number }> } };
+      };
+      const history = response.widgets.financialWealthProgression;
+      expect(history.historyQuality).toBe('partial');
+      expect(history.points[0].investmentWealth).toBe(response.lifetimePerformance[0].currentValue);
+      expect(history.points[0]).toMatchObject({ cashBalance: 300, investmentWealth: 120, overallWealth: 420 });
+      expect(history.points[0].overallWealth).toBe(history.points[0].cashBalance + history.points[0].investmentWealth);
+      expect(dependencies.financialAccountsService.getRecordedBalanceHistory).toHaveBeenCalledWith(42, expect.any(Array), expect.any(Date));
+    });
+
     it('includes funding estimates and observed zero insurance values while excluding protection', async () => {
       const rows = [
         { ...createInput({ totalInvested: 80, currentValue: 500 }), id: 12, accountingTreatment: 'INSURANCE_SAVINGS', currentValueSource: 'manual' },
@@ -518,6 +548,7 @@ describe('InvestmentsService', () => {
       const firstDueDate = `${monthKey}-01`;
       const priorDueDate = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 10);
       const nextDueDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      const nextSkippedDueDate = new Date(Date.UTC(year, month, 15)).toISOString().slice(0, 10);
       const skippedDueDate = `${monthKey}-15`;
       const lastDueDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
       repository.findAllForPortfolio.mockResolvedValue([
@@ -529,6 +560,8 @@ describe('InvestmentsService', () => {
         { planId: 7, investmentId: 12, dueDate: lastDueDate, amount: 200 },
         { planId: 7, investmentId: 12, dueDate: priorDueDate, amount: 50 },
         { planId: 7, investmentId: 12, dueDate: nextDueDate, amount: 400 },
+        { planId: 7, investmentId: 12, dueDate: nextDueDate, amount: 400 },
+        { planId: 7, investmentId: 12, dueDate: nextSkippedDueDate, amount: 300 },
       ]);
       analyticsEngine.loadFacts.mockResolvedValue({
         events: [{
@@ -557,6 +590,13 @@ describe('InvestmentsService', () => {
           eventDate: new Date(),
           dueDate: new Date(`${nextDueDate}T00:00:00.000Z`),
           amount: 75,
+        }, {
+          investmentId: 12,
+          recurringPlanId: 7,
+          eventType: InvestmentEventType.CONTRIBUTION,
+          status: 'SKIPPED',
+          dueDate: new Date(`${nextSkippedDueDate}T00:00:00.000Z`),
+          amount: 300,
         }],
         snapshots: [],
       });
@@ -591,6 +631,9 @@ describe('InvestmentsService', () => {
           { investmentId: 12, planId: 7, dueDate: lastDueDate, amount: 200, paidAmount: 0, remainingAmount: 200 },
         ],
         nextMonthCashNeeded: 325,
+        nextMonthScheduledPayments: [
+          { investmentId: 12, planId: 7, dueDate: nextDueDate, amount: 400 },
+        ],
         nextMonthPayments: [
           { investmentId: 12, planId: 7, dueDate: nextDueDate, amount: 325 },
         ],
@@ -603,6 +646,30 @@ describe('InvestmentsService', () => {
         .toBe(result.widgets.contributionSchedule.cashNeeded);
       expect(result.widgets.contributionSchedule.nextMonthPayments.reduce((total, payment) => total + payment.amount, 0))
         .toBe(result.widgets.contributionSchedule.nextMonthCashNeeded);
+    });
+
+    it('retains a fully paid next-month planned contribution independently from cash needed', async () => {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+      const year = Number(parts.find((part) => part.type === 'year')?.value);
+      const month = Number(parts.find((part) => part.type === 'month')?.value);
+      const dueDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      repository.findAllForPortfolio.mockResolvedValue([{ ...createInput(), id: 12, status: 'active' }]);
+      contributionPlansService.findScheduledOccurrencesByInvestmentIds.mockResolvedValue([{ planId: 7, investmentId: 12, dueDate, amount: 100 }]);
+      analyticsEngine.loadFacts.mockResolvedValue({ events: [{ investmentId: 12, recurringPlanId: 7, eventType: InvestmentEventType.CONTRIBUTION, status: 'CONFIRMED', eventDate: new Date(), dueDate: new Date(`${dueDate}T00:00:00.000Z`), amount: 100 }], snapshots: [] });
+      await expect(service.getDashboardAnalytics(42)).resolves.toMatchObject({ widgets: { contributionSchedule: {
+        nextMonthCashNeeded: 0, nextMonthPayments: [], nextMonthScheduledPayments: [{ investmentId: 12, planId: 7, dueDate, amount: 100 }],
+      } } });
+    });
+
+    it('keeps planned funding unavailable when a scheduled occurrence lacks an investment identifier', async () => {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+      const year = Number(parts.find((part) => part.type === 'year')?.value);
+      const month = Number(parts.find((part) => part.type === 'month')?.value);
+      const dueDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      repository.findAllForPortfolio.mockResolvedValue([{ ...createInput(), id: 12, status: 'active' }]);
+      contributionPlansService.findScheduledOccurrencesByInvestmentIds.mockResolvedValue([{ planId: 7, dueDate, amount: 100 }] as never);
+      analyticsEngine.loadFacts.mockResolvedValue({ events: [], snapshots: [] });
+      await expect(service.getDashboardAnalytics(42)).resolves.toMatchObject({ widgets: { contributionSchedule: { nextMonthScheduledPayments: null } } });
     });
 
     it('keeps settled current-month occurrences identifiable when there are no remaining scheduled dues', async () => {

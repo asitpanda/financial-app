@@ -486,6 +486,7 @@ export default function Investments() {
       onResetDrill={() => setSelectedYearForDrill(null)}
       dashboardKpis={dashboardKpis}
       lifetimePerformance={dashboardAnalyticsQuery.data?.lifetimePerformance}
+      wealthGrowthBreakdown={dashboardWidgets?.wealthGrowthBreakdown}
       contributionSchedule={dashboardWidgets?.contributionSchedule}
       categoryBreakdown={categoryBreakdown}
       categoryPerformanceRows={categoryPerformanceRows}

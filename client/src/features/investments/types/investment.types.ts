@@ -354,6 +354,29 @@ export interface InvestmentDashboardPoint {
 	};
 }
 
+export interface InvestmentWealthGrowthBreakdown {
+	key: string;
+	label: string;
+	from: string;
+	to: string;
+	currency: string;
+	openingWealth: number | null;
+	newlyOnboardedWealth: number | null;
+	contributions: number | null;
+	receipts: number | null;
+	currentWealth: number | null;
+	netAdditionalFunding: number | null;
+	periodProfitLoss: number | null;
+	wealthGrowth: number | null;
+	wealthGrowthPercentage: number | null;
+	fundingPercentage: number | null;
+	gainPercentage: number | null;
+	valueSources: { snapshotBackedValue: number; estimatedValue: number; estimatedCount: number };
+	estimated: boolean;
+	historyQuality: "partial";
+	unavailableReasons: string[];
+}
+
 export interface InvestmentDashboardWidgetResponse {
 	lifetimePerformance?: Array<{
 		currency: string;
@@ -387,6 +410,7 @@ export interface InvestmentDashboardWidgetResponse {
 			insurancePremiumsPaid: { value: number; savingsLinked: number; protection: number };
 		};
 		portfolioGrowth: { order: string[]; byKey: Record<string, InvestmentDashboardPoint> };
+		wealthGrowthBreakdown?: InvestmentWealthGrowthBreakdown[];
 		capitalDeployment: { order: string[]; byKey: Record<string, InvestmentDashboardPoint>; monthlyByYear?: Record<string, InvestmentDashboardPoint[]> };
 		sourceOfValue: InvestmentDashboardSummaryPayload['valueSourceSummary'];
 		assetTypePerformance: { rows: InvestmentDashboardCategoryPerformanceRow[] };

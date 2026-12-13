@@ -4,7 +4,7 @@ import { InvestmentEventsService } from '../../investment-events/investment-even
 import { ValuationSnapshotsService } from '../../valuation-snapshots/valuation-snapshots.service';
 import type { EventLike, SnapshotLike, SummaryInvestment } from '../investment.types';
 import { generatePeriods } from './period-generator';
-import { ACTIVITY_EVENT_TYPES, type AnalyticsCapitalAddition, type AnalyticsFacts, type AnalyticsPoint, type AnalyticsQuery } from './analytics.types';
+import { ACTIVITY_EVENT_TYPES, reconcileWealthGrowth, type WealthGrowthBreakdown, type AnalyticsCapitalAddition, type AnalyticsFacts, type AnalyticsPoint, type AnalyticsQuery } from './analytics.types';
 import { adjustRecordedValue, resolveInvestmentCashTotals, summarizeInvestmentCashFlows } from '../investment-cash-flow';
 
 @Injectable()
@@ -111,6 +111,134 @@ export class AnalyticsEngineService {
       investments,
       events: events.filter((event) => investmentIds.has(Number(event.investmentId)) && (!event.eventDate || new Date(event.eventDate) <= now)),
       snapshots: snapshots.filter((snapshot) => investmentIds.has(Number(snapshot.investmentId)) && (!snapshot.snapshotDate || new Date(snapshot.snapshotDate) <= now)),
+    };
+  }
+
+  calculateWealthGrowth(facts: AnalyticsFacts, asOf = new Date()): WealthGrowthBreakdown[] {
+    const investments = facts.investments.filter((investment) =>
+      investment.accountingTreatment !== 'PROTECTION_EXPENSE' &&
+      Number.isFinite(new Date(investment.createdAt).getTime()) && new Date(investment.createdAt) <= asOf &&
+      (!investment.startDate || new Date(investment.startDate) <= asOf));
+    if (investments.length === 0 || new Set(investments.map((investment) => investment.currency.toUpperCase())).size !== 1) return [];
+    const firstCreatedAt = new Date(Math.min(...investments.map((investment) => new Date(investment.createdAt).getTime())));
+    const baseline = new Date(firstCreatedAt);
+    baseline.setUTCHours(23, 59, 59, 999);
+    if (baseline > asOf) baseline.setTime(asOf.getTime());
+    const scopedFacts = { ...facts, investments };
+    return [
+      this.buildWealthGrowthPeriod('since-onboarding', 'Since Onboarding', baseline, asOf, scopedFacts),
+    ];
+  }
+
+  private buildWealthGrowthPeriod(
+    key: string, label: string, from: Date, to: Date, facts: AnalyticsFacts,
+  ): WealthGrowthBreakdown {
+    let openingWealth: number | null = 0;
+    let newlyOnboardedWealth: number | null = 0;
+    let currentWealth: number | null = 0;
+    let contributions: number | null = 0;
+    let receipts: number | null = 0;
+    let estimated = false;
+    const valueSources = { snapshotBackedValue: 0, estimatedValue: 0, estimatedCount: 0 };
+    const reasons = new Set<string>();
+    for (const investment of facts.investments) {
+      if (new Date(investment.createdAt) > to || (investment.startDate && new Date(investment.startDate) > to)) continue;
+      const events = facts.events.filter((event) => String(event.investmentId) === String(investment.id) &&
+        String(event.status).toUpperCase() === 'CONFIRMED' && event.eventDate && new Date(event.eventDate) <= to);
+      const snapshots = facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id));
+      const createdDay = new Date(investment.createdAt);
+      createdDay.setUTCHours(0, 0, 0, 0);
+      const entryDate = new Date(createdDay);
+      entryDate.setUTCHours(23, 59, 59, 999);
+      if (entryDate > to) entryDate.setTime(to.getTime());
+      const historical = (investment.startDate && new Date(investment.startDate) < createdDay) ||
+        events.some((event) => new Date(event.eventDate as Date) <= entryDate &&
+          (event.eventSource === 'HISTORICAL_IMPORT' || event.eventType === 'OPENING_BALANCE' || event.eventType === 'OPENING_INCOME_CREDIT'));
+      const alreadyTracked = new Date(investment.createdAt) <= from &&
+        (!investment.startDate || new Date(investment.startDate) <= from);
+      const resolveAt = (date: Date) => {
+        const datedEvents = events.filter((event) => new Date(event.eventDate as Date) <= date);
+        const closed = String(investment.status).toLowerCase() === 'closed';
+        const verifiedClosure = investment.closedAt && investment.closingBenefitId != null &&
+          events.some((event) => event.linkedBenefitId === investment.closingBenefitId &&
+            (event.eventType === 'BENEFIT_RECEIPT' || event.eventType === 'WITHDRAWAL_PRINCIPAL') &&
+            new Date(event.eventDate as Date) <= new Date(investment.closedAt as Date));
+        if (closed && !verifiedClosure) {
+          reasons.add(`${investment.name}: settlement date or evidence is missing.`);
+          return null;
+        }
+        if (closed && investment.closedAt && new Date(investment.closedAt) <= date) return { value: 0, source: 'snapshot' as const };
+        const latestSnapshot = snapshots.filter((snapshot) => snapshot.snapshotDate && new Date(snapshot.snapshotDate) <= date &&
+          snapshot.marketValue != null && Number.isFinite(Number(snapshot.marketValue)) && Number(snapshot.marketValue) >= 0)
+          .sort((left, right) => new Date(right.snapshotDate as Date).getTime() - new Date(left.snapshotDate as Date).getTime() || Number(right.id) - Number(left.id))[0];
+        const hasSnapshot = Boolean(latestSnapshot);
+        const hasCapital = datedEvents.some((event) => event.amount != null && Number.isFinite(Number(event.amount)) &&
+          (event.eventType === 'CONTRIBUTION' || event.eventType === 'OPENING_BALANCE' ||
+            (investment.accountingTreatment === 'INSURANCE_SAVINGS' && event.eventType === 'PREMIUM')));
+        if (!hasSnapshot && !hasCapital) {
+          reasons.add(`${investment.name}: dated valuation or capital history is missing.`);
+          return null;
+        }
+        const observedThrough = latestSnapshot ? new Date(latestSnapshot.snapshotDate as Date) : null;
+        observedThrough?.setUTCHours(23, 59, 59, 999);
+        if (datedEvents.some((event) => ACTIVITY_EVENT_TYPES.has(event.eventType as InvestmentEventType) &&
+          (event.amount == null || !Number.isFinite(Number(event.amount))) &&
+          (!observedThrough || (investment.accountingTreatment === 'INVESTMENT' &&
+            new Date(event.eventDate as Date) > observedThrough &&
+            (event.eventType === 'CONTRIBUTION' || event.eventType === 'WITHDRAWAL_PRINCIPAL' ||
+              event.eventType === 'BENEFIT_RECEIPT' || event.eventType === 'INCOME_CREDIT'))))) {
+          reasons.add(`${investment.name}: recorded activity amounts are incomplete.`);
+          return null;
+        }
+        const valuation = this.resolveInvestmentPortfolioValue({ ...investment, totalInvested: 0 }, snapshots, date, datedEvents);
+        if (valuation.source !== 'snapshot') estimated = true;
+        return valuation;
+      };
+      const opening = alreadyTracked ? resolveAt(from) : { value: 0, source: 'snapshot' as const };
+      openingWealth = openingWealth == null || opening == null ? null : openingWealth + opening.value;
+      const newlyOnboarded = !alreadyTracked && historical ? resolveAt(entryDate) : { value: 0, source: 'snapshot' as const };
+      newlyOnboardedWealth = newlyOnboardedWealth == null || newlyOnboarded == null ? null : newlyOnboardedWealth + newlyOnboarded.value;
+      const closing = resolveAt(to);
+      currentWealth = currentWealth == null || closing == null ? null : currentWealth + closing.value;
+      if (closing) {
+        if (closing.source === 'snapshot') valueSources.snapshotBackedValue += closing.value;
+        else {
+          valueSources.estimatedValue += closing.value;
+          valueSources.estimatedCount += 1;
+        }
+      }
+      for (const event of events) {
+        const date = new Date(event.eventDate as Date);
+        if (date <= from || (!alreadyTracked && historical && date <= entryDate)) continue;
+        const funding = event.eventType === 'CONTRIBUTION' ||
+          (investment.accountingTreatment === 'INSURANCE_SAVINGS' && event.eventType === 'PREMIUM');
+        const receipt = event.eventType === 'WITHDRAWAL_PRINCIPAL' || event.eventType === 'BENEFIT_RECEIPT';
+        if (!funding && !receipt) continue;
+        if (event.amount == null || !Number.isFinite(Number(event.amount))) {
+          reasons.add(`${investment.name}: period cash activity is incomplete.`);
+          if (funding) contributions = null;
+          if (receipt) receipts = null;
+        } else {
+          if (funding && contributions != null) contributions += Number(event.amount);
+          if (receipt && receipts != null) receipts += Number(event.amount);
+        }
+        if (funding && event.eventSource === 'HISTORICAL_IMPORT') {
+          reasons.add(`${investment.name}: historical contribution timing is unresolved.`);
+          contributions = null;
+        }
+      }
+      if (events.some((event) => new Date(event.eventDate as Date) > from &&
+        (event.eventType === 'OPENING_BALANCE' || event.eventType === 'OPENING_INCOME_CREDIT') &&
+        (alreadyTracked || !historical || new Date(event.eventDate as Date) > entryDate))) {
+        reasons.add(`${investment.name}: opening history was imported during this period.`);
+        newlyOnboardedWealth = null;
+      }
+    }
+    return {
+      key, label, from: from.toISOString(), to: to.toISOString(), currency: facts.investments[0].currency.toUpperCase(),
+      openingWealth, newlyOnboardedWealth, contributions, receipts, currentWealth,
+      ...reconcileWealthGrowth({ openingWealth, newlyOnboardedWealth, contributions, receipts, currentWealth }),
+      valueSources, estimated, historyQuality: 'partial', unavailableReasons: [...reasons],
     };
   }
 

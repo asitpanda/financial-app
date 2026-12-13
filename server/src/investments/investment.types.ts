@@ -95,6 +95,8 @@ export type SnapshotLike = {
 
 export type EventLike = {
   id?: string | number;
+  eventSource?: string | null;
+  meta?: Record<string, unknown> | null;
   linkedBenefitId?: number | null;
   investmentId?: string | number | null;
   recurringPlanId?: string | number | null;

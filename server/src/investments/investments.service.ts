@@ -1888,6 +1888,7 @@ export class InvestmentsService {
           order: monthlyPoints.map((point) => point.period.key),
           byKey: Object.fromEntries(monthlyPoints.map(({ capitalAdditions, ...point }) => [point.period.key, point])),
         },
+        wealthGrowthBreakdown: this.analyticsEngine.calculateWealthGrowth(allFacts, asOf),
         capitalDeployment: {
           order: points.map((point) => point.period.key),
           byKey,

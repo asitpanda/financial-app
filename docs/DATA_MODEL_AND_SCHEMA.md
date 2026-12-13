@@ -147,8 +147,9 @@ requires no SQL execution.
 - `totalInvested` retains its legacy net-capital meaning for ordinary investments;
   it is not the gross-return denominator and may be negative after profit payouts.
 - Summary `totalContributed` and `totalReceived`, period opening/receipt fields,
-  maturity coverage counts and `lifetimePerformance` are derived response fields,
+  maturity coverage counts, `lifetimePerformance` and `widgets.wealthGrowthBreakdown` are derived response fields,
   not new persisted columns.
+- The wealth bridge uses existing holding creation dates, dated events, snapshots and closure evidence. Its onboarding baseline is creation-day closing wealth in UTC, not historical principal or policy coverage. Missing dated evidence is unavailable; runtime estimates are never persisted. Existing mutable records do not certify complete history or reconstruct knowledge before later corrections. No database entities, artificial snapshots or additional manual inputs are introduced.
 - Confirmed withdrawals and benefit receipts are external receipts; retained
   income remains inside the investment. Expected benefits/plans are not balances.
 - Valuations accept zero. Funding adjustments change the derived current estimate,

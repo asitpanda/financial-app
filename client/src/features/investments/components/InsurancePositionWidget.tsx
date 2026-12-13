@@ -306,7 +306,7 @@ export default function InsurancePositionWidget({
               borderRadius: 1.5,
               backgroundColor: "background.paper",
               borderLeft: "4px solid",
-              borderLeftColor: "success.main",
+              borderLeftColor: "info.main",
             }}
           >
             <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>

@@ -80,6 +80,163 @@ describe('AnalyticsEngineService', () => {
     vi.useRealTimers();
   });
 
+  describe('calculateWealthGrowth', () => {
+    const asOf = new Date('2026-01-31T23:59:59.999Z');
+    const openingDate = '2026-01-01T00:00:00.000Z';
+    const facts = (): AnalyticsFacts => ({
+      investments: [investment()],
+      events: [
+        event({ eventType: InvestmentEventType.OPENING_BALANCE, amount: 2000000 }),
+        event({ eventDate: '2026-01-10', amount: 400000 }),
+        event({ eventDate: '2026-01-15', eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 100000 }),
+      ],
+      snapshots: [snapshot({ snapshotDate: openingDate, marketValue: 2000000 }), snapshot({ id: 2, marketValue: 2600000 })],
+    });
+
+    it('reconciles the acceptance example with 30 percent growth and equal funding and gain attribution', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const [result] = createService().calculateWealthGrowth(facts(), asOf);
+      expect(result).toMatchObject({
+        key: 'since-onboarding', openingWealth: 2000000, newlyOnboardedWealth: 0,
+        contributions: 400000, receipts: 100000, currentWealth: 2600000,
+        netAdditionalFunding: 300000, periodProfitLoss: 300000, wealthGrowth: 600000,
+        wealthGrowthPercentage: 30, fundingPercentage: 50, gainPercentage: 50,
+        estimated: false, historyQuality: 'partial', unavailableReasons: [],
+      });
+      expect(result.currentWealth).toBe(result.openingWealth! + result.newlyOnboardedWealth! +
+        result.contributions! - result.receipts! + result.periodProfitLoss!);
+    });
+
+    it('separates historical wealth onboarded later from contributions and investment gains', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.investments.push(investment({ id: 2, name: 'Imported holding', createdAt: new Date('2026-01-10'), startDate: new Date('2025-01-01') }));
+      history.events.push(event({ investmentId: 2, eventDate: '2026-01-10', eventType: InvestmentEventType.OPENING_BALANCE, amount: 500000 }));
+      history.snapshots.push(snapshot({ investmentId: 2, snapshotDate: '2026-01-10', marketValue: 700000 }));
+      const [result] = createService().calculateWealthGrowth(history, asOf);
+      expect(result).toMatchObject({ newlyOnboardedWealth: 700000, contributions: 400000, currentWealth: 3300000, periodProfitLoss: 300000, wealthGrowth: 600000 });
+    });
+
+    it('treats confirmed funding into a new holding as additional contributions rather than imported wealth', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.investments.push(investment({ id: 2, createdAt: new Date('2026-01-10'), startDate: new Date('2026-01-10') }));
+      history.events.push(event({ investmentId: 2, eventDate: '2026-01-10', amount: 400000 }));
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({
+        newlyOnboardedWealth: 0, contributions: 800000, currentWealth: 3000000,
+        periodProfitLoss: 300000, wealthGrowth: 1000000, estimated: true,
+      });
+    });
+
+    it('does not use invalid or future snapshots to rewrite opening or closing wealth', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.snapshots.push(snapshot({ id: 3, snapshotDate: '2026-01-31', marketValue: -1 }),
+        snapshot({ id: 4, snapshotDate: '2026-02-01', marketValue: 99999999 }));
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ openingWealth: 2000000, currentWealth: 2600000, periodProfitLoss: 300000 });
+    });
+
+    it('includes savings premiums and actual benefits but excludes protection and retained income from fallback wealth', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.investments[0].accountingTreatment = 'INSURANCE_SAVINGS';
+      history.investments.push(investment({ id: 2, accountingTreatment: 'PROTECTION_EXPENSE', totalInvested: 999999 }));
+      history.snapshots = [];
+      history.events[0].eventType = InvestmentEventType.PREMIUM;
+      history.events[1].eventType = InvestmentEventType.PREMIUM;
+      history.events[2].eventType = InvestmentEventType.BENEFIT_RECEIPT;
+      history.events.push(event({ investmentId: 2, eventType: InvestmentEventType.PREMIUM, amount: 999999 }),
+        event({ eventDate: '2026-01-20', eventType: InvestmentEventType.INCOME_CREDIT, amount: 900000 }),
+        event({ eventDate: '2026-01-20', status: 'EXPECTED', eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 999999 }),
+        event({ eventDate: '2026-02-01', eventType: InvestmentEventType.PREMIUM, amount: 999999 }));
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({
+        openingWealth: 2000000, currentWealth: 2300000, contributions: 400000, receipts: 100000,
+        periodProfitLoss: 0, estimated: true, valueSources: { estimatedValue: 2300000, estimatedCount: 1 },
+      });
+    });
+
+    it('preserves negative P/L without a misleading attribution distribution', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.snapshots[1].marketValue = 1500000;
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({
+        periodProfitLoss: -800000, wealthGrowth: -500000, wealthGrowthPercentage: -25,
+        fundingPercentage: null, gainPercentage: null,
+      });
+    });
+
+    it('preserves observed zero opening wealth without computing a growth percentage', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.snapshots[0].marketValue = 0;
+      history.snapshots[1].marketValue = 300000;
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ openingWealth: 0, currentWealth: 300000, wealthGrowthPercentage: null, estimated: false });
+    });
+
+    it('does not reconstruct missing dated history from the current stored balance', () => {
+      const history = facts();
+      history.events = [];
+      history.snapshots = [];
+      history.investments[0].totalInvested = 999999;
+      const [result] = createService().calculateWealthGrowth(history, asOf);
+      expect(result).toMatchObject({ openingWealth: null, currentWealth: null, periodProfitLoss: null, fundingPercentage: null });
+      expect(result.unavailableReasons).toContain('Portfolio holding: dated valuation or capital history is missing.');
+    });
+
+    it('retains settlement receipts and gains while making settled remaining wealth zero', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.investments[0] = investment({ status: 'closed', closedAt: new Date('2026-01-15'), closingBenefitId: 9 });
+      history.events = [history.events[0], event({ eventDate: '2026-01-15', eventType: InvestmentEventType.BENEFIT_RECEIPT, linkedBenefitId: 9, amount: 2300000 })];
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ openingWealth: 2000000, currentWealth: 0, receipts: 2300000, periodProfitLoss: 300000, fundingPercentage: null });
+      history.investments[0].closedAt = null;
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ openingWealth: null, currentWealth: null, periodProfitLoss: null });
+    });
+
+    it('makes incomplete cash amounts and later opening imports unavailable rather than inventing performance', () => {
+      const history = facts();
+      history.events[1].amount = null;
+      history.events.push(event({ eventDate: '2026-01-20', eventType: InvestmentEventType.OPENING_INCOME_CREDIT, amount: 500000 }));
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ contributions: null, newlyOnboardedWealth: null, periodProfitLoss: null, gainPercentage: null });
+    });
+
+    it('keeps a valid observation authoritative when older funding amounts are missing', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.events[0].amount = null;
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ openingWealth: 2000000, currentWealth: 2600000, periodProfitLoss: 300000 });
+    });
+
+    it('withholds funding attribution for historical premiums imported after onboarding', () => {
+      const history = facts();
+      history.investments[0].accountingTreatment = 'INSURANCE_SAVINGS';
+      history.events[1].eventType = InvestmentEventType.PREMIUM;
+      history.events[1].eventSource = 'HISTORICAL_IMPORT';
+      expect(createService().calculateWealthGrowth(history, asOf)[0]).toMatchObject({ contributions: null, periodProfitLoss: null, fundingPercentage: null });
+    });
+
+    it('returns only the onboarding bridge and does not combine currencies', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(asOf);
+      const history = facts();
+      history.investments[0].createdAt = new Date('2025-01-01');
+      history.investments[0].startDate = new Date('2025-01-01');
+      expect(createService().calculateWealthGrowth(history, asOf).map((period) => period.key)).toEqual(['since-onboarding']);
+      history.investments.push(investment({ id: 2, currency: 'USD' }));
+      expect(createService().calculateWealthGrowth(history, asOf)).toEqual([]);
+      expect(createService().calculateWealthGrowth({ investments: [], events: [], snapshots: [] }, asOf)).toEqual([]);
+    });
+  });
+
   describe('resolveInvestmentPortfolioValue', () => {
     it.each(['INVESTMENT', 'INSURANCE_SAVINGS'] as const)('uses recorded funding less actual receipts for %s without a snapshot', (accountingTreatment) => {
       const result = createService().resolveInvestmentPortfolioValue(investment({ accountingTreatment, currentValue: 999999 }), [], new Date('2026-01-31'), [

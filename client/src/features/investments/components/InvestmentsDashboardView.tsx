@@ -20,6 +20,7 @@ import CapitalDeploymentChart from "./CapitalDeploymentChart";
 import InvestmentsAssetsView from "./InvestmentsAssetsView";
 import CategoryPerformanceTable from "./CategoryPerformanceTable";
 import PortfolioGrowthChart from "./PortfolioGrowthChart";
+import WealthGrowthBreakdownWidget from "./WealthGrowthBreakdownWidget";
 import UpcomingMaturitiesBenefitsCard from "./UpcomingMaturitiesBenefitsCard";
 import InsurancePositionWidget from "./InsurancePositionWidget";
 import Icon from "@mdi/react";
@@ -59,6 +60,7 @@ interface InvestmentDashboardViewProps {
   onResetDrill: () => void;
   dashboardKpis: InvestmentDashboardKpis;
   lifetimePerformance?: InvestmentDashboardWidgetResponse["lifetimePerformance"];
+  wealthGrowthBreakdown?: InvestmentDashboardWidgetResponse["widgets"]["wealthGrowthBreakdown"];
   contributionSchedule?: InvestmentDashboardWidgetResponse["widgets"]["contributionSchedule"];
   categoryBreakdown: InvestmentAllocationSegment[];
   categoryPerformanceRows: InvestmentCategoryPerformanceRow[];
@@ -109,6 +111,7 @@ export default function InvestmentsDashboardView({
   onDrillYear,
   onResetDrill,
   lifetimePerformance,
+  wealthGrowthBreakdown,
   contributionSchedule,
   categoryBreakdown,
   categoryPerformanceRows,
@@ -423,6 +426,13 @@ export default function InvestmentsDashboardView({
                 >
                   {lifetimeSummary.profitLoss >= 0 ? "+" : ""}
                   {formatCurrency(lifetimeSummary.profitLoss)}
+                  {lifetimeSummary.returnPercentage != null && <Typography
+                    component="span"
+                    variant="body2"
+                    sx={{ color: "inherit", fontWeight: 700, ml: 0.75, whiteSpace: "nowrap" }}
+                  >
+                    ({lifetimeSummary.returnPercentage >= 0 ? "+" : ""}{lifetimeSummary.returnPercentage.toFixed(1)}%)
+                  </Typography>}
                 </Typography>
               )
           }
@@ -829,25 +839,7 @@ export default function InvestmentsDashboardView({
           />
         </SectionCard>
 
-        <SectionCard
-          title="Wealth Growth Breakdown"
-          info="Recorded lifetime capital, remaining value, actual receipts and P/L use the same holdings and currency as the four KPIs. Snapshot values take precedence over runtime funding estimates. This is a current reconciliation, not a historical opening-to-closing waterfall."
-          sx={widgetCardSx}
-          contentSx={widgetContentSx}
-        >
-          {lifetimeSummary ? <Stack spacing={2}>
-            {[
-              { label: "Capital Contributed", value: lifetimeSummary.totalContributed },
-              { label: "Remaining Value", value: lifetimeSummary.currentValue },
-              { label: "Actual Receipts", value: lifetimeSummary.totalReceived },
-              { label: "P/L", value: lifetimeSummary.profitLoss },
-            ].map(({ label, value }) => <Box key={label} sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
-              <Typography variant="body2">{label}</Typography>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>{value == null ? "Unavailable" : formatCurrency(value)}</Typography>
-            </Box>)}
-            <Typography variant="body2" color="text.secondary">History: Partial</Typography>
-          </Stack> : <Alert severity="info" variant="outlined">Breakdown unavailable</Alert>}
-        </SectionCard>
+        <WealthGrowthBreakdownWidget periods={wealthGrowthBreakdown} formatCurrency={formatCurrency} />
 
         {benefitsLoading ? (
           <SectionCard

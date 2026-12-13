@@ -247,7 +247,7 @@ describe("InvestmentsDashboardView", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(message);
   });
 
-  it("keeps recorded-history warnings and simple return details in the KPI info tooltip", async () => {
+  it("shows the simple return percentage while keeping history and calculation details in the KPI info tooltip", async () => {
     const user = userEvent.setup();
     renderWithProviders(
       <InvestmentsDashboardView
@@ -257,7 +257,7 @@ describe("InvestmentsDashboardView", () => {
     );
 
     expect(screen.queryByText(/Recorded history is partial/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/20\.0%/)).not.toBeInTheDocument();
+    expect(screen.getByText("(+20.0%)")).toBeInTheDocument();
     await user.hover(screen.getByRole("button", { name: "Overall P/L explanation" }));
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("Recorded history is partial");
@@ -265,19 +265,44 @@ describe("InvestmentsDashboardView", () => {
     expect(tooltip).toHaveTextContent("not annualized");
   });
 
-  it("shows the same lifetime wealth in the KPI and breakdown and explains funding estimates", async () => {
+  it.each([
+    { profitLoss: 200, returnPercentage: 20, percentageLabel: "(+20.0%)" },
+    { profitLoss: -200, returnPercentage: -20, percentageLabel: "(-20.0%)" },
+    { profitLoss: 0, returnPercentage: 0, percentageLabel: "(+0.0%)" },
+    { profitLoss: 200, returnPercentage: null, percentageLabel: null },
+  ])("displays the recorded P/L and its available simple return: $percentageLabel", ({ profitLoss, returnPercentage, percentageLabel }) => {
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(<InvestmentsDashboardView
+      {...props}
+      lifetimePerformance={[{ ...props.lifetimePerformance[0], profitLoss, returnPercentage }]}
+    />);
+    const card = screen.getByText("Overall P/L").closest(".MuiPaper-root")!;
+    expect(card).toHaveTextContent(`${profitLoss >= 0 ? "+" : ""}${profitLoss}`);
+    if (percentageLabel) expect(within(card).getByText(percentageLabel)).toBeInTheDocument();
+    else expect(within(card).queryByText(/\(.*%\)/)).not.toBeInTheDocument();
+  });
+
+  it("passes the wealth bridge into the bottom-row widget while keeping lifetime KPIs separate", async () => {
     const user = userEvent.setup();
     const props = createPopulatedDashboardProps();
     renderWithProviders(<InvestmentsDashboardView
       {...props}
       investments={[{ id: 1, name: "Savings policy" } as never]}
       lifetimePerformance={[{ ...props.lifetimePerformance[0], totalContributed: 180, totalReceived: 10, currentValue: 170, profitLoss: 0, returnPercentage: 0, unresolvedInvestmentIds: [] }]}
+      wealthGrowthBreakdown={[{
+        key: "since-onboarding", label: "Since Onboarding", from: "2026-01-01", to: "2026-12-13", currency: "INR",
+        openingWealth: 100, newlyOnboardedWealth: 0, contributions: 80, receipts: 10, currentWealth: 170,
+        netAdditionalFunding: 70, periodProfitLoss: 0, wealthGrowth: 70, wealthGrowthPercentage: 70,
+        fundingPercentage: 100, gainPercentage: 0, estimated: true, historyQuality: "partial", unavailableReasons: [],
+        valueSources: { snapshotBackedValue: 0, estimatedValue: 170, estimatedCount: 1 },
+      }]}
     />);
 
     expect(screen.getByText("Portfolio Value")).toBeInTheDocument();
-    expect(screen.getAllByText("180")).toHaveLength(2);
-    expect(screen.getAllByText("170")).toHaveLength(2);
-    expect(screen.getAllByText("10")).toHaveLength(2);
+    expect(screen.getByRole("img", { name: "Opening-to-current wealth waterfall" })).toHaveTextContent("Current Wealth: 170");
+    expect(screen.getByText("Wealth growth").parentElement).toHaveTextContent("+70");
+    expect(screen.getByText("+70.0%")).toBeInTheDocument();
+    expect(screen.getByText("Net additional funding").parentElement).toHaveTextContent("+70");
     await user.hover(screen.getByRole("button", { name: "Portfolio Value explanation" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("not market or guaranteed surrender values");
   });
@@ -298,7 +323,7 @@ describe("InvestmentsDashboardView", () => {
     expect(screen.getByText("Asset Type Performance")).toBeInTheDocument();
     expect(screen.getByText("Capital Deployment")).toBeInTheDocument();
     expect(screen.getByText("Wealth Growth Breakdown")).toBeInTheDocument();
-    expect(screen.getByText("Capital Contributed")).toBeInTheDocument();
+    expect(screen.getByText(/Breakdown unavailable: no eligible single-currency history/)).toBeInTheDocument();
     expect(screen.getByText("Maturity & Benefit Outlook")).toBeInTheDocument();
     for (const title of [
       "Portfolio Growth",

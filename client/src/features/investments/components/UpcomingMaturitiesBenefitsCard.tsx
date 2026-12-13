@@ -230,7 +230,7 @@ export default function UpcomingMaturitiesBenefitsCard({
                 <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
                   Benefits
                 </Typography>
-                <Typography variant="body2" sx={{ fontWeight: 700, color: "success.main" }}>
+                <Typography variant="body2" sx={{ fontWeight: 700, color: "text.primary" }}>
                   {formatCurrency(stats.benefitAmount)}
                 </Typography>
               </Box>

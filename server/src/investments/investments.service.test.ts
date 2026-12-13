@@ -41,6 +41,7 @@ function createService() {
     deriveEventValuation: vi.fn().mockReturnValue(null),
     loadFacts: vi.fn().mockResolvedValue({ events: [], snapshots: [] }),
     calculate: vi.fn().mockResolvedValue([]),
+    calculateWealthGrowth: vi.fn().mockReturnValue([]),
     resolveInvestmentValueAtDate: vi.fn().mockReturnValue({ value: 125, source: 'snapshot' }),
     resolveInvestmentPortfolioValue: vi.fn(portfolioEngine.resolveInvestmentPortfolioValue.bind(portfolioEngine)),
   };

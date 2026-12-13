@@ -431,6 +431,7 @@ export class InvestmentsService {
   private buildResolvedAnalyticsRecord(
     investment: SummaryInvestment,
     snapshots: SnapshotLike[] = [],
+    events?: EventLike[],
   ): ResolvedAnalyticsRecord {
     const currentValue = this.getEffectiveCurrentValue(investment);
     const investedAmount = investment.totalContributed ?? Number(investment.totalInvested ?? 0);
@@ -445,6 +446,7 @@ export class InvestmentsService {
       returnAmount: currentValue + (investment.totalReceived ?? 0) - investedAmount,
       timelineStartDate: this.getTimelineStartDate(investment, snapshots),
       snapshots,
+      events,
     };
   }
 
@@ -638,11 +640,13 @@ export class InvestmentsService {
               (sum, item) =>
                 item.timelineStartDate.getTime() > pointDate.getTime()
                   ? sum
-                  : sum + this.analyticsEngine.resolveInvestmentValueAtDate(
+                  : sum + (item.events ? this.analyticsEngine.resolveInvestmentPortfolioValue(
+                      item.investment, item.snapshots, pointDate, item.events,
+                    ) : this.analyticsEngine.resolveInvestmentValueAtDate(
                       item.investment,
                       item.snapshots,
                       pointDate,
-                    ).value,
+                    )).value,
               0,
             ),
           ),
@@ -1014,12 +1018,20 @@ export class InvestmentsService {
     };
   }
 
-  private buildValueSourceSummary(investments: SummaryInvestment[]): InvestmentValueSourceSummaryDto {
+  private buildValueSourceSummary(investments: SummaryInvestment[], includeInsuranceEstimates = false): InvestmentValueSourceSummaryDto {
     return investments.reduce<InvestmentValueSourceSummaryDto>(
       (summary, investment) => {
         const source = this.getValueSourceKey(investment);
         const currentValue = this.getEffectiveCurrentValue(investment);
         const treatment = investment?.accountingTreatment ?? 'INVESTMENT';
+
+        if (treatment === 'PROTECTION_EXPENSE') return summary;
+        if (treatment === 'INSURANCE_SAVINGS' && source !== 'snapshot' &&
+          !(includeInsuranceEstimates && source === 'estimated')) {
+          summary.insuranceSavingsWithoutValueCount += 1;
+          summary.insuranceSavingsWithoutValueIds.push(investment.id);
+          return summary;
+        }
 
         // Group by value source: snapshot | estimated | invested
         if (source === 'snapshot') {
@@ -1038,15 +1050,9 @@ export class InvestmentsService {
 
         // Track INSURANCE_SAVINGS separately: with value vs without value
         if (treatment === 'INSURANCE_SAVINGS') {
-          if (currentValue > 0) {
-            summary.insuranceSavingsWithValueCount += 1;
-            summary.insuranceSavingsWithValueValue += currentValue;
-            summary.insuranceSavingsWithValueIds.push(investment.id);
-          } else {
-            // INSURANCE_SAVINGS without known current value (immature, awaiting statement, etc.)
-            summary.insuranceSavingsWithoutValueCount += 1;
-            summary.insuranceSavingsWithoutValueIds.push(investment.id);
-          }
+          summary.insuranceSavingsWithValueCount += 1;
+          summary.insuranceSavingsWithValueValue += currentValue;
+          summary.insuranceSavingsWithValueIds.push(investment.id);
         }
 
         // Flag stale valuations (only for products that should have current value)
@@ -1083,6 +1089,7 @@ export class InvestmentsService {
   private buildCategorySubPerformanceRows(
     investments: SummaryInvestment[],
     snapshotsByInvestment: Map<string, SnapshotLike[]>,
+    events?: EventLike[],
   ) {
     const groups: Record<string, { typeKey: string; catKey: string; records: ResolvedAnalyticsRecord[] }> = {};
     investments.forEach((investment) => {
@@ -1094,7 +1101,8 @@ export class InvestmentsService {
         groups[compositeKey] = { typeKey, catKey, records: [] };
       }
       groups[compositeKey].records.push(
-        this.buildResolvedAnalyticsRecord(investment, snapshotsByInvestment.get(String(investment.id)) ?? []),
+        this.buildResolvedAnalyticsRecord(investment, snapshotsByInvestment.get(String(investment.id)) ?? [],
+          events?.filter((event) => String(event.investmentId) === String(investment.id))),
       );
     });
     return Object.entries(groups)
@@ -1125,7 +1133,8 @@ export class InvestmentsService {
               (sum, item) =>
                 item.timelineStartDate.getTime() > pointDate.getTime()
                   ? sum
-                  : sum + this.analyticsEngine.resolveInvestmentValueAtDate(item.investment, item.snapshots, pointDate).value,
+                  : sum + (item.events ? this.analyticsEngine.resolveInvestmentPortfolioValue(item.investment, item.snapshots, pointDate, item.events)
+                    : this.analyticsEngine.resolveInvestmentValueAtDate(item.investment, item.snapshots, pointDate)).value,
               0,
             ),
           ),
@@ -1214,8 +1223,8 @@ export class InvestmentsService {
       .filter(
         (investment) =>
           investment.status === 'active' &&
-          Number.isFinite(Number(investment.currentValue || 0)) &&
-          Number(investment.currentValue || 0) > 0,
+          this.getValueSourceKey(investment) === 'snapshot' &&
+          Number.isFinite(Number(investment.currentValue)),
       )
       .reduce((sum, investment) => sum + Number(investment.currentValue || 0), 0);
 
@@ -1386,8 +1395,10 @@ export class InvestmentsService {
       const realizedMetrics = this.isClosedInvestment(investment)
         ? this.buildRealizedInvestmentMetrics(investment, investmentEvents)
         : null;
-      const gainLossAmount = investment.accountingTreatment === 'PROTECTION_EXPENSE' ? 0
+      const gainLossAmount = investment.accountingTreatment === 'PROTECTION_EXPENSE' ? null
         : realizedMetrics ? realizedMetrics.realizedProfitLoss
+          : investment.accountingTreatment === 'INSURANCE_SAVINGS' &&
+            (this.getValueSourceKey(hydratedInvestment) !== 'snapshot' || !cashFlows.hasCapitalHistory) ? null
           : Number(hydratedInvestment.currentValue ?? 0) + cashFlows.totalReceived - cashFlows.totalContributed;
 
       return {
@@ -1396,7 +1407,7 @@ export class InvestmentsService {
         totalReceived: cashFlows.totalReceived,
         gainLossAmount,
         gainLossPercentage: realizedMetrics ? realizedMetrics.realizedProfitLossPercentage : (
-          cashFlows.totalContributed > 0
+          gainLossAmount != null && cashFlows.totalContributed > 0
             ? (gainLossAmount / cashFlows.totalContributed) * 100
             : null
         ),
@@ -1478,6 +1489,7 @@ export class InvestmentsService {
         (investment) =>
           investment.status === 'active' &&
           (investment.accountingTreatment ?? 'INVESTMENT') !== 'PROTECTION_EXPENSE' &&
+          (investment.accountingTreatment !== 'INSURANCE_SAVINGS' || this.getValueSourceKey(investment) === 'snapshot') &&
           this.getEffectiveCurrentValue(investment) > 0,
       )
       .sort(
@@ -1736,11 +1748,33 @@ export class InvestmentsService {
   }
 
   async getDashboardAnalytics(userId: number): Promise<unknown> {
-    const [allInvestments, upcoming, benefits] = await Promise.all([
+    const [recordedInvestments, upcoming, benefits] = await Promise.all([
       this.findAll(userId),
       this.buildDashboardUpcoming(userId),
       this.investmentBenefitsService.findAll(userId),
     ]);
+    const allFacts = await this.analyticsEngine.loadFacts(userId, recordedInvestments);
+    const asOf = new Date();
+    const allInvestments = recordedInvestments.map((investment) => {
+      const events = allFacts.events.filter((event) => String(event.investmentId) === String(investment.id));
+      const snapshots = allFacts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id));
+      const cashFlows = resolveInvestmentCashTotals(events, investment.accountingTreatment,
+        investment.startDate && new Date(investment.startDate) <= asOf ? Number(investment.totalInvested ?? 0) : 0, asOf);
+      const valuation = this.analyticsEngine.resolveInvestmentPortfolioValue(investment, snapshots, asOf, events);
+      const profitLoss = investment.accountingTreatment === 'PROTECTION_EXPENSE' || !cashFlows.hasCapitalHistory ||
+        (this.isClosedInvestment(investment) && !this.hasRecordedClosure(investment, events, asOf)) ? null
+        : valuation.value + cashFlows.totalReceived - cashFlows.totalContributed;
+      return {
+        ...investment,
+        currentValue: valuation.value,
+        currentValueSource: valuation.source,
+        lastValuationAt: valuation.source === 'snapshot' ? investment.lastValuationAt : null,
+        totalContributed: cashFlows.totalContributed,
+        totalReceived: cashFlows.totalReceived,
+        gainLossAmount: profitLoss,
+        gainLossPercentage: profitLoss != null && cashFlows.totalContributed > 0 ? profitLoss / cashFlows.totalContributed * 100 : null,
+      };
+    });
     const investments = allInvestments.filter(
       (investment) => !this.isClosedInvestment(investment),
     );
@@ -1748,7 +1782,6 @@ export class InvestmentsService {
     if (currencies.size > 1) {
       throw new BadRequestException('Portfolio analytics cannot aggregate different currencies without an exchange-rate policy. Holdings remain available separately.');
     }
-    const allFacts = await this.analyticsEngine.loadFacts(userId, allInvestments);
     const activeIds = new Set(investments.map((investment) => String(investment.id)));
     const facts = {
       investments,
@@ -1761,10 +1794,9 @@ export class InvestmentsService {
       calendar: 'FISCAL' as const,
       fiscalYearStartMonth: 3,
     };
-    const asOf = new Date();
     const [points, monthlyPoints, contributionSchedule] = await Promise.all([
       this.analyticsEngine.calculate(query, facts),
-      this.analyticsEngine.calculate({ ...query, granularity: 'MONTH' }, facts),
+      this.analyticsEngine.calculate({ ...query, granularity: 'MONTH', includeCapitalAdditions: true }, facts),
       this.buildContributionScheduleProgress(investments, facts.events, asOf),
     ]);
     const snapshots = facts.snapshots;
@@ -1791,27 +1823,25 @@ export class InvestmentsService {
       this.buildResolvedAnalyticsRecord(
         investment,
         snapshotsByInvestment.get(String(investment.id)) ?? [],
+        facts.events.filter((event) => String(event.investmentId) === String(investment.id)),
       ),
     );
-    // Growth/allocation/timeline analytics include INVESTMENT + INSURANCE_SAVINGS (valued), exclude PROTECTION_EXPENSE.
     const valuedRecords = records.filter((record) => record.accountingTreatment !== 'PROTECTION_EXPENSE');
-    // Asset Type Performance analytics strictly focus on pure INVESTMENT products (exclude all insurance).
-    const investmentOnlyRecords = records.filter(
-      (record) => (record.accountingTreatment ?? 'INVESTMENT') === 'INVESTMENT',
-    );
-    const investmentOnlyInvestments = investments.filter(
-      (investment) => (investment.accountingTreatment ?? 'INVESTMENT') === 'INVESTMENT',
-    );
+    const portfolioInvestments = investments.filter((investment) => investment.accountingTreatment !== 'PROTECTION_EXPENSE');
     const summary = this.buildDashboardSummary(investments, records, benefits);
-    const categoryPerformance = this.buildCategoryPerformanceRows(investmentOnlyRecords);
-    const categorySubPerformance = this.buildCategorySubPerformanceRows(investmentOnlyInvestments, snapshotsByInvestment);
+    const categoryPerformance = this.buildCategoryPerformanceRows(valuedRecords);
+    const categorySubPerformance = this.buildCategorySubPerformanceRows(portfolioInvestments, snapshotsByInvestment, facts.events);
+    const lifetimePerformance = this.buildLifetimePerformance(allInvestments, allFacts.events, allFacts.snapshots);
+    const insuranceValue = investments.filter((investment) => investment.accountingTreatment === 'INSURANCE_SAVINGS')
+      .reduce((total, investment) => total + investment.currentValue, 0);
+    const portfolioSummary = lifetimePerformance.length === 1 ? lifetimePerformance[0] : null;
     const byKey = points.reduce<Record<string, typeof points[number]>>((result, point) => {
       result[point.period.key] = point;
       return result;
     }, {});
 
     return {
-      lifetimePerformance: this.buildLifetimePerformance(allInvestments, allFacts.events),
+      lifetimePerformance,
       responseContext: {
         generatedAt: new Date().toISOString(),
         calculationVersion: '1',
@@ -1825,16 +1855,16 @@ export class InvestmentsService {
       widgets: {
         kpis: {
           totalContributions: {
-            value: eventBasedContributions,
-            investments: investmentContributions,
-            insuranceSavings: insuranceSavingsPremiums,
+            value: portfolioSummary?.totalContributed ?? eventBasedContributions,
+            investments: allInvestments.filter((investment) => investment.accountingTreatment === 'INVESTMENT').reduce((total, investment) => total + investment.totalContributed, 0),
+            insuranceSavings: allInvestments.filter((investment) => investment.accountingTreatment === 'INSURANCE_SAVINGS').reduce((total, investment) => total + investment.totalContributed, 0),
           },
           currentPortfolioValue: {
-            value: summary.totalCurrentValue + summary.totalCurrentValueFromInsuranceSavings,
+            value: summary.totalCurrentValue + insuranceValue,
             investments: summary.totalCurrentValue,
-            insuranceSavings: summary.totalCurrentValueFromInsuranceSavings,
-            returnAmount: summary.totalReturn,
-            returnPercentage: summary.returnPercentage,
+            insuranceSavings: insuranceValue,
+            returnAmount: portfolioSummary?.profitLoss ?? null,
+            returnPercentage: portfolioSummary?.returnPercentage ?? null,
           },
           upcomingMaturity: {
             value: summary.upcomingMaturity + summary.upcomingMaturityFromInsuranceSavings,
@@ -1856,14 +1886,14 @@ export class InvestmentsService {
         },
         portfolioGrowth: {
           order: monthlyPoints.map((point) => point.period.key),
-          byKey: Object.fromEntries(monthlyPoints.map((point) => [point.period.key, point])),
+          byKey: Object.fromEntries(monthlyPoints.map(({ capitalAdditions, ...point }) => [point.period.key, point])),
         },
         capitalDeployment: {
           order: points.map((point) => point.period.key),
           byKey,
           monthlyByYear: Object.fromEntries(points.map((point) => [point.period.label, monthlyPoints.filter((month) => month.period.startDate >= point.period.startDate && month.period.startDate <= point.period.endDate)])),
         },
-        sourceOfValue: summary.valueSourceSummary,
+        sourceOfValue: this.buildValueSourceSummary(investments, true),
         assetTypePerformance: { rows: categoryPerformance },
         assets: investments.map((investment) => ({
           ...this.normalizeDashboardInvestment(investment),
@@ -1880,13 +1910,14 @@ export class InvestmentsService {
         allocationMix: { rows: categorySubPerformance },
         upcomingContributions: upcoming.upcomingContributions,
         contributionSchedule,
-        topHoldings: upcoming.topCurrentValueItems,
+        topHoldings: portfolioInvestments.filter((investment) => investment.status === 'active' && investment.currentValue > 0)
+          .sort((left, right) => right.currentValue - left.currentValue).slice(0, 5),
         recentlyAdded: upcoming.recentInvestments,
       },
     };
   }
 
-  private buildLifetimePerformance(investments: SummaryInvestment[], events: EventLike[]) {
+  private buildLifetimePerformance(investments: SummaryInvestment[], events: EventLike[], snapshots: SnapshotLike[] = []) {
     const byCurrency = new Map<string, SummaryInvestment[]>();
     for (const investment of investments) {
       if (investment.accountingTreatment === 'PROTECTION_EXPENSE') continue;
@@ -1900,22 +1931,22 @@ export class InvestmentsService {
       let totalContributed = 0;
       let totalReceived = 0;
       let currentValue = 0;
-      let missingCurrentValue = false;
       const unresolvedInvestmentIds: number[] = [];
       for (const investment of group) {
         const investmentEvents = events.filter((event) => String(event.investmentId) === String(investment.id));
+        if (investment.startDate && new Date(investment.startDate) > asOf && !investmentEvents.some((event) =>
+          String(event.status).toUpperCase() === 'CONFIRMED' && event.eventDate && new Date(event.eventDate) <= asOf)) continue;
         const cashFlows = resolveInvestmentCashTotals(
           investmentEvents, investment.accountingTreatment, Number(investment.totalInvested ?? 0), asOf,
         );
         totalContributed += cashFlows.totalContributed;
         totalReceived += cashFlows.totalReceived;
         const closed = this.isClosedInvestment(investment);
-        const hasValue = closed || investment.accountingTreatment !== 'INSURANCE_SAVINGS' ||
-          this.getValueSourceKey(investment) === 'snapshot';
-        missingCurrentValue ||= !hasValue;
-        if (!closed && hasValue) currentValue += this.getEffectiveCurrentValue(investment);
+        if (!closed) currentValue += this.analyticsEngine.resolveInvestmentPortfolioValue(
+          investment, snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id)), asOf, investmentEvents,
+        ).value;
         const settlementRecorded = !closed || this.hasRecordedClosure(investment, investmentEvents, asOf);
-        if (!cashFlows.hasCapitalHistory || !hasValue || !settlementRecorded) {
+        if (!cashFlows.hasCapitalHistory || !settlementRecorded) {
           unresolvedInvestmentIds.push(investment.id);
         }
       }
@@ -1929,7 +1960,7 @@ export class InvestmentsService {
         closedInvestmentCount: group.filter((investment) => this.isClosedInvestment(investment)).length,
         totalContributed,
         totalReceived,
-        currentValue: missingCurrentValue ? null : currentValue,
+        currentValue,
         profitLoss,
         returnPercentage: profitLoss != null && totalContributed > 0 ? profitLoss / totalContributed * 100 : null,
         unresolvedInvestmentIds,
@@ -1967,12 +1998,42 @@ export class InvestmentsService {
     );
   }
 
-  async getPerformance(id: number, userId: number): Promise<InvestmentPerformanceResponseDto | null> {
+  async getPerformance(id: number, userId: number, portfolioValuation = false): Promise<InvestmentPerformanceResponseDto | null> {
     const investment = await this.repository.findOne(id, userId);
     if (!investment) return null;
 
     const investmentEvents = await this.investmentEventsService.findAllByInvestment(String(investment.id));
     const valuationSnapshots = await this.valuationSnapshotsService.findAllByInvestment(String(investment.id));
+
+    if (portfolioValuation) {
+      if (investment.accountingTreatment === 'PROTECTION_EXPENSE') {
+        return { investmentId: investment.id, performanceHistorySource: null, performanceHistory: [] };
+      }
+      const asOf = new Date();
+      const dates = [...new Set([
+        ...investmentEvents.filter((event) => this.normalizeEventStatus(event.status) === 'CONFIRMED' && event.eventDate && new Date(event.eventDate) <= asOf)
+          .map((event) => new Date(event.eventDate).toISOString()),
+        ...valuationSnapshots.filter((snapshot) => snapshot.snapshotDate && new Date(snapshot.snapshotDate) <= asOf &&
+          snapshot.marketValue != null && Number.isFinite(Number(snapshot.marketValue)) && Number(snapshot.marketValue) >= 0)
+          .map((snapshot) => new Date(snapshot.snapshotDate).toISOString()),
+      ])].sort();
+      const performanceHistory = dates.map((date) => {
+        const pointDate = new Date(date);
+        const cashFlows = resolveInvestmentCashTotals(investmentEvents, investment.accountingTreatment,
+          investment.startDate && new Date(investment.startDate) <= pointDate ? Number(investment.totalInvested ?? 0) : 0, pointDate);
+        const valuation = this.analyticsEngine.resolveInvestmentPortfolioValue(investment, valuationSnapshots, pointDate, investmentEvents);
+        return {
+          date,
+          currentValue: valuation.value,
+          investedValue: cashFlows.totalContributed,
+          gainLossValue: valuation.value + cashFlows.totalReceived - cashFlows.totalContributed,
+          gainLossPercentage: cashFlows.totalContributed > 0 ? (valuation.value + cashFlows.totalReceived - cashFlows.totalContributed) / cashFlows.totalContributed * 100 : 0,
+          source: valuation.source,
+          eventType: null,
+        };
+      });
+      return { investmentId: investment.id, performanceHistorySource: dates.length ? 'investment_event' : null, performanceHistory };
+    }
 
     return this.buildPerformanceResponse(
       investment,

@@ -58,7 +58,7 @@ describe("getInvestmentsTableColumns", () => {
     expect(screen.queryByText("+25.0%")).not.toBeInTheDocument();
   });
 
-  it("directs insurance savings users to tracked benefits", () => {
+  it("keeps savings performance unavailable without policy value and capital evidence", () => {
     const renderCell = getReturnCell();
 
     renderWithProviders(
@@ -73,8 +73,28 @@ describe("getInvestmentsTableColumns", () => {
       } as never)}</>,
     );
 
-    expect(screen.getByText("See benefits")).toBeInTheDocument();
-    expect(screen.getByText("Benefits tracked separately")).toBeInTheDocument();
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for capital or settlement history")).toBeInTheDocument();
+  });
+
+  it.each(["valuation_snapshot", "estimated"])("shows zero policy wealth and backend performance from %s", (currentValueSource) => {
+    const columns = getInvestmentsTableColumns({ onView: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), formatCurrency: (value) => `INR ${value}` });
+    const row = { id: 1, name: "Savings policy", accountingTreatment: "INSURANCE_SAVINGS", currentValueSource, currentValue: 0, totalInvested: 80, gainLossAmount: -70, gainLossPercentage: -87.5 };
+    renderWithProviders(<>{columns.filter((column) => ["currentValue", "gainLoss"].includes(column.field)).map((column) => <Fragment key={column.field}>{column.renderCell?.({ row } as never)}</Fragment>)}</>);
+
+    expect(screen.getByText("INR 0")).toBeInTheDocument();
+    expect(screen.getByText("INR -70")).toBeInTheDocument();
+    expect(screen.getByText("-87.5%")).toBeInTheDocument();
+  });
+
+  it("does not label a manual savings-policy amount as known or estimated wealth", () => {
+    const columns = getInvestmentsTableColumns({ onView: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() });
+    const row = { id: 1, name: "Savings policy", status: "active", accountingTreatment: "INSURANCE_SAVINGS", currentValueSource: "manual", currentValue: 500, totalInvested: 80 };
+    renderWithProviders(<>{columns.filter((column) => ["currentValue", "status"].includes(column.field)).map((column) => <Fragment key={column.field}>{column.renderCell?.({ row } as never)}</Fragment>)}</>);
+
+    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+    expect(screen.getByText("Policy value not recorded")).toBeInTheDocument();
+    expect(screen.queryByText(/Estimated/)).not.toBeInTheDocument();
   });
 
   it("routes each row action to the matching investment callback", async () => {

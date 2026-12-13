@@ -8,12 +8,22 @@ export type AnalyticsQuery = {
   fiscalYearStartMonth: number;
   from?: Date;
   to?: Date;
+  includeCapitalAdditions?: boolean;
+};
+
+export type AnalyticsCapitalAddition = {
+  eventId: string | number | null;
+  investmentId: string;
+  investmentName: string;
+  eventDate: string;
+  type: 'CONTRIBUTION' | 'PREMIUM';
+  amount: number;
 };
 
 export type AnalyticsPeriod = { key: string; label: string; startDate: Date; endDate: Date };
 export type AnalyticsActivity = { openingCapital: number; openingIncomeCredit: number; newContribution: number; newWithdrawal: number; newBenefitReceipt: number; newPremium: number; newIncomeCredit: number; netCashFlow: number };
-export type AnalyticsState = { cumulativeInvested: number; cumulativeWithdrawn: number; cumulativeReceived: number; portfolioValue: number; returnAmount: number };
-export type AnalyticsPoint = { period: AnalyticsPeriod; activity: AnalyticsActivity; state: AnalyticsState; breakdown: { invested: Record<string, number>; returns: Record<string, number> }; valueSources: { snapshot: number; derived: number; invested: number }; dataQuality: { cashFlow: 'partial' | 'unknown'; portfolioValue: 'observed' | 'derived' | 'carried_forward' | 'unknown' } };
+export type AnalyticsState = { cumulativeInvested: number; cumulativeWithdrawn: number; cumulativeReceived: number; portfolioValue: number | null; returnAmount: number | null };
+export type AnalyticsPoint = { period: AnalyticsPeriod; activity: AnalyticsActivity; state: AnalyticsState; breakdown: { invested: Record<string, number>; returns: Record<string, number | null> }; valueSources: { snapshot: number; derived: number; invested: number }; dataQuality: { cashFlow: 'partial' | 'unknown'; portfolioValue: 'observed' | 'derived' | 'carried_forward' | 'unknown' }; capitalAdditions?: AnalyticsCapitalAddition[] };
 export type AnalyticsFacts = { investments: SummaryInvestment[]; events: EventLike[]; snapshots: SnapshotLike[] };
 
 export const ACTIVITY_EVENT_TYPES = new Set<InvestmentEventType>([

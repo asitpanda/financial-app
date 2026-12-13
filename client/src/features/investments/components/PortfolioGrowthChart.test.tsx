@@ -14,6 +14,26 @@ const point = (label: string, investedToDate: number): InvestmentPortfolioGrowth
 });
 
 describe("PortfolioGrowthChart", () => {
+  it("keeps funding visible and shows unavailable wealth and P/L without bridging unknown periods", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithProviders(
+      <PortfolioGrowthChart data={[
+        point("Mar 2024", 100),
+        { ...point("Mar 2025", 180), currentValueToDate: null, returnToDate: null },
+        point("Mar 2026", 200),
+      ]} formatValue={String} />,
+    );
+
+    await user.hover(screen.getByRole("button", { name: "View monthly breakdown for FY 2024-25" }));
+    expect(screen.getByText("Invested: 180")).toBeInTheDocument();
+    expect(screen.getByText("Current: Unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Return: Unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Portfolio value or P/L unavailable for some periods.")).toBeInTheDocument();
+    expect(container.querySelectorAll("polygon")).toHaveLength(0);
+    expect(container.querySelector("path")?.getAttribute("d")?.match(/M /g)).toHaveLength(2);
+    expect(container.querySelector("svg")?.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
   it("shows the empty state when no growth points exist", () => {
     renderWithProviders(<PortfolioGrowthChart data={[]} formatValue={(value) => String(value)} />);
     expect(screen.getByText("No portfolio growth data available")).toBeInTheDocument();

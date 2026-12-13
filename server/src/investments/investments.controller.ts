@@ -32,7 +32,7 @@ export class InvestmentsController {
   @Get('dashboard')
   @ApiOperation({
     summary: 'Get widget-level dashboard analytics for investments',
-    description: 'Current widgets exclude closed holdings and future facts. The additive lifetimePerformance array groups recorded history by currency, with partial coverage and nullable currentValue/profitLoss/returnPercentage when evidence is unresolved; unresolvedInvestmentIds identifies affected holdings. Each group includes scope, historyQuality, investmentCount, closedInvestmentCount, totalContributed and totalReceived. widgets.kpis.upcomingMaturity sums recorded expected maturity benefits due today through day 90 and exposes recordedCount/unrecordedCount, not inferred valuations. widgets.contributionSchedule reports current-month scheduled occurrences for active recurring plans, reconciles confirmed recurring payments by due date, and excludes skipped/cancelled occurrences; it is not a lifetime outstanding-plan total. Period activity separates openingCapital, openingIncomeCredit and newBenefitReceipt; cumulativeReceived includes withdrawals and benefits, while cumulativeWithdrawn includes withdrawals only. Cash-flow quality is partial or unknown.',
+    description: 'Investments-only runtime valuation: every non-protection holding uses its valid latest snapshot, otherwise contributions/premiums minus actual withdrawals and benefits, floored at zero. Estimates are not guaranteed surrender or market values and are not persisted. Settled holdings have zero remaining value. Main Dashboard and default detail behavior remain unchanged. Allocation and growth exclude closed holdings; lifetime KPIs include closed cash history. Protection, expected benefits, coverage and future/unconfirmed activity are excluded from wealth and performance. lifetimePerformance groups recorded history by currency with partial coverage; P/L and return remain nullable for missing capital or verified settlement evidence, not missing policy snapshots. unresolvedInvestmentIds identifies affected holdings. Growth preserves nullable contracts for insufficient evidence. Upcoming maturity uses recorded expected benefits due through day 90 with recorded/unrecorded counts. Contribution schedule reports current-month recurring occurrences; opening capital/income and actual benefit receipts remain separate activity fields.',
   })
   getDashboardAnalytics(@CurrentUserId() userId: number) {
     return this.investmentsService.getDashboardAnalytics(userId);
@@ -48,8 +48,8 @@ export class InvestmentsController {
   @Get(':id/performance')
   @ApiOperation({ summary: 'Get investment performance history' })
   @ApiOkResponse({ type: InvestmentPerformanceResponseDto })
-  getPerformance(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number) {
-    return this.investmentsService.getPerformance(id, userId);
+  getPerformance(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number, @Query('valuationMode') valuationMode?: string) {
+    return valuationMode === 'portfolio' ? this.investmentsService.getPerformance(id, userId, true) : this.investmentsService.getPerformance(id, userId);
   }
 
   @Get(':id')

@@ -3,6 +3,7 @@ import { within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, userEvent } from "../../../test/test-utils";
 import InvestmentsDashboardView from "./InvestmentsDashboardView";
+import type { InvestmentCapitalDeploymentPoint } from "../investments.selectors";
 
 const createDashboardProps = (onCreateInvestment = vi.fn()) => ({
   investments: [],
@@ -84,6 +85,104 @@ const createPopulatedDashboardProps = () => ({
 });
 
 describe("InvestmentsDashboardView", () => {
+  it("opens monthly capital additions with holding details and the matching total, and closes without losing the chart", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: 1, name: "Index Fund" } as never]}
+        isDrillMode
+        timeSeriesData={[{
+          label: "Dec 2026",
+          invested: 150,
+          capitalAdditions: [
+            { eventId: 1, investmentId: "1", investmentName: "Index Fund", eventDate: "2026-12-01T00:00:00.000Z", type: "CONTRIBUTION", amount: 100 },
+            { eventId: 2, investmentId: "2", investmentName: "Savings Policy", eventDate: "2026-12-02T00:00:00.000Z", type: "PREMIUM", amount: 50 },
+          ],
+        }]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Dec 2026: 150 gross capital added; view capital additions/ }));
+    const list = screen.getByRole("list", { name: "Capital additions for Dec 2026" });
+    expect(within(list).getByText("Index Fund")).toBeInTheDocument();
+    expect(within(list).getByText("Savings Policy")).toBeInTheDocument();
+    expect(within(list).getByText(/Contribution/)).toBeInTheDocument();
+    expect(within(list).getByText(/Premium/)).toBeInTheDocument();
+    expect(within(list).getByText("100")).toBeInTheDocument();
+    expect(within(list).getByText("50")).toBeInTheDocument();
+    expect(screen.getByText("Total capital added").parentElement).toHaveTextContent("150");
+    expect(props.onDrillYear).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Close drawer" }));
+    expect(await screen.findByRole("group", { name: "Monthly gross capital deployment chart" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to years" }));
+    expect(props.onResetDrill).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { capitalAdditions: [] as NonNullable<InvestmentCapitalDeploymentPoint["capitalAdditions"]>, message: "No recorded capital additions for this month." },
+    { capitalAdditions: undefined, message: "Capital addition details are unavailable for this period." },
+  ])("distinguishes empty capital additions from unavailable details: $message", async ({ capitalAdditions, message }) => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...createPopulatedDashboardProps()}
+        investments={[{ id: 1, name: "Index Fund" } as never]}
+        isDrillMode
+        timeSeriesData={[{ label: "Dec 2026", invested: 0, capitalAdditions }]}
+      />,
+    );
+
+    const bar = screen.getByRole("button", { name: /Dec 2026: 0 gross capital added; view capital additions/ });
+    bar.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText("Total capital added").parentElement).toHaveTextContent("0");
+  });
+
+  it("keeps annual capital bars drilling into months rather than opening additions", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(
+      <InvestmentsDashboardView
+        {...props}
+        investments={[{ id: 1, name: "Index Fund" } as never]}
+        timeSeriesData={[{ label: "FY 2026-27", invested: 100 }]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /FY 2026-27: 100 gross capital added; view months/ }));
+    expect(props.onDrillYear).toHaveBeenCalledWith("FY 2026-27");
+    expect(screen.queryByText("Capital Added")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { state: { analyticsLoading: true }, message: "Loading capital additions..." },
+    { state: { analyticsError: "Capital history could not be refreshed" }, message: "Capital history could not be refreshed" },
+  ])("hides stale capital details during a failed or pending refresh: $message", async ({ state, message }) => {
+    const user = userEvent.setup();
+    const props = {
+      ...createPopulatedDashboardProps(),
+      investments: [{ id: 1, name: "Index Fund" } as never],
+      isDrillMode: true,
+      timeSeriesData: [{
+        label: "Dec 2026",
+        invested: 100,
+        capitalAdditions: [{ eventId: 1, investmentId: "1", investmentName: "Recorded Holding", eventDate: "2026-12-01T00:00:00.000Z", type: "CONTRIBUTION" as const, amount: 100 }],
+      }],
+    };
+    const { rerender } = renderWithProviders(<InvestmentsDashboardView {...props} />);
+
+    await user.click(screen.getByRole("button", { name: /Dec 2026: 100 gross capital added; view capital additions/ }));
+    expect(screen.getByText("Recorded Holding")).toBeInTheDocument();
+    rerender(<InvestmentsDashboardView {...props} {...state} />);
+    expect(screen.getAllByText(message).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Recorded Holding")).not.toBeInTheDocument();
+    expect(screen.getByText("Total capital added").parentElement).toHaveTextContent("Unavailable");
+  });
+
   it("shows the empty dashboard state and starts investment setup", async () => {
     const user = userEvent.setup();
     const onCreateInvestment = vi.fn();
@@ -124,8 +223,8 @@ describe("InvestmentsDashboardView", () => {
   });
 
   it.each([
-    { ids: [1], message: "1 holding needs valuation or closure details" },
-    { ids: [1, 2], message: "2 holdings need valuation or closure details" },
+    { ids: [1], message: "1 holding has unknown lifetime performance" },
+    { ids: [1, 2], message: "2 holdings have unknown lifetime performance" },
   ])("explains unavailable overall performance in its info tooltip: $message", async ({ ids, message }) => {
     const user = userEvent.setup();
     const props = createPopulatedDashboardProps();
@@ -142,7 +241,7 @@ describe("InvestmentsDashboardView", () => {
       />,
     );
 
-    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
     expect(screen.queryByText(message, { exact: false })).not.toBeInTheDocument();
     await user.hover(screen.getByRole("button", { name: "Overall P/L explanation" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(message);
@@ -166,6 +265,23 @@ describe("InvestmentsDashboardView", () => {
     expect(tooltip).toHaveTextContent("not annualized");
   });
 
+  it("shows the same lifetime wealth in the KPI and breakdown and explains funding estimates", async () => {
+    const user = userEvent.setup();
+    const props = createPopulatedDashboardProps();
+    renderWithProviders(<InvestmentsDashboardView
+      {...props}
+      investments={[{ id: 1, name: "Savings policy" } as never]}
+      lifetimePerformance={[{ ...props.lifetimePerformance[0], totalContributed: 180, totalReceived: 10, currentValue: 170, profitLoss: 0, returnPercentage: 0, unresolvedInvestmentIds: [] }]}
+    />);
+
+    expect(screen.getByText("Portfolio Value")).toBeInTheDocument();
+    expect(screen.getAllByText("180")).toHaveLength(2);
+    expect(screen.getAllByText("170")).toHaveLength(2);
+    expect(screen.getAllByText("10")).toHaveLength(2);
+    await user.hover(screen.getByRole("button", { name: "Portfolio Value explanation" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("not market or guaranteed surrender values");
+  });
+
   it("renders the reorganized portfolio widgets without retired cards", () => {
     renderWithProviders(
       <InvestmentsDashboardView
@@ -182,7 +298,7 @@ describe("InvestmentsDashboardView", () => {
     expect(screen.getByText("Asset Type Performance")).toBeInTheDocument();
     expect(screen.getByText("Capital Deployment")).toBeInTheDocument();
     expect(screen.getByText("Wealth Growth Breakdown")).toBeInTheDocument();
-    expect(screen.getByText("Breakdown unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Capital Contributed")).toBeInTheDocument();
     expect(screen.getByText("Maturity & Benefit Outlook")).toBeInTheDocument();
     for (const title of [
       "Portfolio Growth",
@@ -330,7 +446,7 @@ describe("InvestmentsDashboardView", () => {
     expect(screen.getByText("No unpaid contributions or premiums for Jan 2027.")).toBeInTheDocument();
   });
 
-  it("routes an upcoming contribution to the recording workflow", async () => {
+  it.each([1, 2])("routes an upcoming contribution with %i pending payments and shows a count only when grouped", async (pendingPaymentCount) => {
     const user = userEvent.setup();
     const onRecordContribution = vi.fn();
     const onFocusedAssetIdsChange = vi.fn();
@@ -414,7 +530,9 @@ describe("InvestmentsDashboardView", () => {
             cashNeeded: 400,
             nextMonth: "2027-01",
             nextMonthCashNeeded: 750,
-            pendingPayments: [
+            pendingPayments: pendingPaymentCount === 1 ? [
+              { investmentId: investment.id, planId: plan.id, dueDate: '2026-12-10', amount: 400 },
+            ] : [
               { investmentId: investment.id, planId: plan.id, dueDate: '2026-11-10', amount: 100 },
               { investmentId: investment.id, planId: plan.id, dueDate: '2026-12-10', amount: 300 },
             ],
@@ -446,7 +564,12 @@ describe("InvestmentsDashboardView", () => {
     expect(screen.getByText("Next Month Cash Needed")).toBeInTheDocument();
     expect(screen.getByText("Arrears")).toBeInTheDocument();
     expect(screen.getAllByText("400")).toHaveLength(2);
-    expect(screen.getByText(/2 pending payment\(s\)/)).toHaveTextContent("250 per payment");
+    if (pendingPaymentCount > 1) {
+      expect(screen.getByText("2 pending payments")).toBeInTheDocument();
+    } else {
+      expect(screen.queryByText(/pending payments?/i)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/per payment/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Contribute" }));
 

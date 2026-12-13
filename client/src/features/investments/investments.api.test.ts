@@ -11,6 +11,16 @@ import type { CreateInvestmentDto } from './types/investment.types';
 afterEach(() => vi.restoreAllMocks());
 
 describe('investment APIs', () => {
+  it('opts Investments detail history into portfolio valuation without changing the default request', async () => {
+    const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: {} } as never);
+
+    await investmentApi.getInvestmentPerformanceById(1, true);
+    await investmentApi.getInvestmentPerformanceById(1);
+
+    expect(get).toHaveBeenNthCalledWith(1, '/investments/1/performance?valuationMode=portfolio');
+    expect(get).toHaveBeenNthCalledWith(2, '/investments/1/performance');
+  });
+
   it('uses the investment read and mutation contracts', async () => {
     const data = { id: 'investment-1' };
     const page = {

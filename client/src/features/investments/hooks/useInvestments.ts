@@ -71,10 +71,10 @@ export const useInvestment = (id: string | number) => {
   });
 };
 
-export const useInvestmentPerformance = (id: string | number, enabled = true) => {
+export const useInvestmentPerformance = (id: string | number, enabled = true, portfolioValuation = false) => {
   return useQuery({
-    queryKey: ['investment', Number(id), 'performance'],
-    queryFn: () => investmentApi.getPerformanceById(id),
+    queryKey: portfolioValuation ? ['investment', Number(id), 'performance', 'portfolio'] : ['investment', Number(id), 'performance'],
+    queryFn: () => portfolioValuation ? investmentApi.getPerformanceById(id, true) : investmentApi.getPerformanceById(id),
     enabled: Boolean(id) && enabled,
   });
 };

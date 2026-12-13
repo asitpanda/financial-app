@@ -180,7 +180,7 @@ export default function InsurancePositionWidget({
   return (
     <SectionCard
       title="Insurance Position"
-      info="Coverage portfolio, premium outflows, and scheduled benefit milestones."
+      info="Coverage, premiums and recorded benefit milestones. Savings-policy values prefer snapshots; without one, contributions minus actual receipts, floored at zero, give an estimate, not a guaranteed surrender or market value. Coverage and future benefits are never portfolio wealth."
       sx={sx}
       contentSx={contentSx}
       empty={summary.activePoliciesCount === 0}

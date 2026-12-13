@@ -36,11 +36,13 @@ function createService() {
   };
   const valuationSnapshotsService = { findAllByInvestment: vi.fn().mockResolvedValue([]) };
   const investmentBenefitsService = { findAll: vi.fn().mockResolvedValue([]) };
+  const portfolioEngine = new AnalyticsEngineService({} as never, {} as never);
   const analyticsEngine = {
     deriveEventValuation: vi.fn().mockReturnValue(null),
     loadFacts: vi.fn().mockResolvedValue({ events: [], snapshots: [] }),
     calculate: vi.fn().mockResolvedValue([]),
     resolveInvestmentValueAtDate: vi.fn().mockReturnValue({ value: 125, source: 'snapshot' }),
+    resolveInvestmentPortfolioValue: vi.fn(portfolioEngine.resolveInvestmentPortfolioValue.bind(portfolioEngine)),
   };
   const investment = {
     findUnique: vi.fn().mockResolvedValue({ currentValue: 125 }),
@@ -401,6 +403,38 @@ describe('InvestmentsService', () => {
   });
 
   describe('getDashboardAnalytics', () => {
+    it('includes funding estimates and observed zero insurance values while excluding protection', async () => {
+      const rows = [
+        { ...createInput({ totalInvested: 80, currentValue: 500 }), id: 12, accountingTreatment: 'INSURANCE_SAVINGS', currentValueSource: 'manual' },
+        { ...createInput({ totalInvested: 80, currentValue: 90 }), id: 13, accountingTreatment: 'INSURANCE_SAVINGS', currentValueSource: 'valuation_snapshot' },
+        { ...createInput({ totalInvested: 80, currentValue: 0 }), id: 14, accountingTreatment: 'INSURANCE_SAVINGS', currentValueSource: 'valuation_snapshot' },
+        { ...createInput({ totalInvested: 5000, currentValue: 5000 }), id: 15, accountingTreatment: 'PROTECTION_EXPENSE', insuranceCover: 10000 },
+      ];
+      const events = rows.map((row) => ({ investmentId: row.id, eventType: InvestmentEventType.PREMIUM, status: 'CONFIRMED', eventDate: new Date('2026-01-01'), amount: row.totalInvested }));
+      events.push({ investmentId: 12, eventType: InvestmentEventType.BENEFIT_RECEIPT, status: 'CONFIRMED', eventDate: new Date('2026-01-02'), amount: 10 });
+      repository.findAll.mockResolvedValue(rows);
+      repository.findAllForPortfolio.mockResolvedValue(rows);
+      investmentEventsService.findAllByInvestment.mockImplementation(async (id: string) => events.filter((event) => String(event.investmentId) === id));
+      analyticsEngine.loadFacts.mockResolvedValue({ events, snapshots: [
+        { investmentId: 13, snapshotDate: '2026-01-31', marketValue: 90 },
+        { investmentId: 14, snapshotDate: '2026-01-31', marketValue: 0 },
+      ] });
+
+      await expect(service.getDashboardAnalytics(42)).resolves.toMatchObject({
+        lifetimePerformance: [{ totalContributed: 240, totalReceived: 10, currentValue: 160, profitLoss: -70, unresolvedInvestmentIds: [] }],
+        widgets: {
+          kpis: { currentPortfolioValue: { value: 160, insuranceSavings: 160, returnAmount: -70 }, insuranceCover: { value: 10000 } },
+          sourceOfValue: { insuranceSavingsWithValueIds: [12, 13, 14], insuranceSavingsWithoutValueIds: [], estimatedValue: 70, investedOnlyValue: 0 },
+          assets: expect.arrayContaining([
+            expect.objectContaining({ id: 12, currentValue: 70, currentValueSource: 'estimated', totalContributed: 80, totalReceived: 10, gainLossAmount: 0, gainLossPercentage: 0 }),
+            expect.objectContaining({ id: 13, gainLossAmount: 10, gainLossPercentage: 12.5 }),
+            expect.objectContaining({ id: 14, gainLossAmount: -80, gainLossPercentage: -100 }),
+            expect.objectContaining({ id: 15, gainLossAmount: null }),
+          ]),
+        },
+      });
+    });
+
     it('rejects aggregating investments held in different currencies', async () => {
       repository.findAllForPortfolio.mockResolvedValue([
         { id: 12, name: 'Fund', status: 'active', currency: 'USD', currentValue: 100 },
@@ -433,8 +467,8 @@ describe('InvestmentsService', () => {
             snapshotBackedCount: 0,
             snapshotBackedIds: [],
             estimatedValue: 0,
-            estimatedCount: 1,
-            estimatedIds: [13],
+            estimatedCount: 0,
+            estimatedIds: [],
             investedOnlyValue: 125,
             investedOnlyCount: 1,
             investedOnlyIds: [12],
@@ -737,7 +771,14 @@ describe('InvestmentsService', () => {
           { period: fiscalPeriod, invested: 100, return: 20, investedBreakdown: { EQUITY: 100 }, returnBreakdown: { EQUITY: 20 } },
         ])
         .mockResolvedValueOnce([
-          { period: monthlyPeriod, invested: 100, return: 20, investedBreakdown: { EQUITY: 100 }, returnBreakdown: { EQUITY: 20 } },
+          {
+            period: monthlyPeriod,
+            invested: 100,
+            return: 20,
+            investedBreakdown: { EQUITY: 100 },
+            returnBreakdown: { EQUITY: 20 },
+            capitalAdditions: [{ eventId: 1, investmentId: '12', investmentName: 'Index fund', eventDate: currentMonth.toISOString(), type: 'CONTRIBUTION', amount: 100 }],
+          },
         ]);
       analyticsEngine.resolveInvestmentValueAtDate.mockImplementation(
         (investment: { currentValue?: number }) => ({ value: Number(investment.currentValue || 0), source: 'snapshot' }),
@@ -747,7 +788,7 @@ describe('InvestmentsService', () => {
         widgets: {
           kpis: {
             totalContributions: { value: 300, investments: 100, insuranceSavings: 200 },
-            currentPortfolioValue: { value: 370, investments: 120, insuranceSavings: 250, returnAmount: 20 },
+            currentPortfolioValue: { value: 120, investments: 120, insuranceSavings: 0, returnAmount: 20 },
             upcomingMaturity: { value: 370, investments: 120, insuranceSavings: 250 },
             insuranceCover: { value: 15000, protection: 10000, savingsLinked: 5000 },
             insurancePremiumsPaid: { value: 250, savingsLinked: 200, protection: 50 },
@@ -756,27 +797,30 @@ describe('InvestmentsService', () => {
             snapshotBackedValue: 120,
             snapshotBackedCount: 1,
             snapshotBackedIds: [12],
-            estimatedValue: 250,
-            estimatedCount: 1,
-            estimatedIds: [13],
+            estimatedValue: 0,
+            estimatedCount: 0,
+            estimatedIds: [],
             investedOnlyValue: 0,
-            investedOnlyCount: 1,
-            investedOnlyIds: [14],
+            investedOnlyCount: 0,
+            investedOnlyIds: [],
             staleValuationCount: 0,
             staleValuationValue: 0,
             staleValuationIds: [],
-            insuranceSavingsWithValueCount: 1,
-            insuranceSavingsWithValueValue: 250,
-            insuranceSavingsWithValueIds: [13],
-            insuranceSavingsWithoutValueCount: 0,
-            insuranceSavingsWithoutValueIds: [],
+            insuranceSavingsWithValueCount: 0,
+            insuranceSavingsWithValueValue: 0,
+            insuranceSavingsWithValueIds: [],
+            insuranceSavingsWithoutValueCount: 1,
+            insuranceSavingsWithoutValueIds: [13],
           },
           capitalDeployment: {
             order: [fiscalLabel],
-            monthlyByYear: { [fiscalLabel]: [expect.objectContaining({ period: monthlyPeriod })] },
+            monthlyByYear: { [fiscalLabel]: [expect.objectContaining({ period: monthlyPeriod, capitalAdditions: [expect.objectContaining({ eventId: 1, amount: 100 })] })] },
+          },
+          portfolioGrowth: {
+            byKey: { [monthlyPeriod.key]: expect.not.objectContaining({ capitalAdditions: expect.anything() }) },
           },
           upcomingContributions: [expect.objectContaining({ id: 12 })],
-          topHoldings: [expect.objectContaining({ id: 13 }), expect.objectContaining({ id: 12 })],
+          topHoldings: [expect.objectContaining({ id: 12 })],
           upcomingMaturities: expect.arrayContaining([
             expect.objectContaining({ id: 12 }),
             expect.objectContaining({ id: 13 }),
@@ -790,6 +834,11 @@ describe('InvestmentsService', () => {
           ]),
         },
       });
+      expect(analyticsEngine.calculate).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ granularity: 'MONTH', includeCapitalAdditions: true }),
+        expect.anything(),
+      );
     });
   });
 
@@ -832,6 +881,24 @@ describe('InvestmentsService', () => {
   });
 
   describe('getPerformance', () => {
+    it('uses funding-based insurance history only when the Investments mode is requested', async () => {
+      repository.findOne.mockResolvedValue({ ...createInput({ totalInvested: 400000, currentValue: 999999 }), id: 12, accountingTreatment: 'INSURANCE_SAVINGS' });
+      investmentEventsService.findAllByInvestment.mockResolvedValue([
+        { investmentId: 12, eventType: InvestmentEventType.PREMIUM, status: 'CONFIRMED', eventDate: '2026-01-01', amount: 400000 },
+        { investmentId: 12, eventType: InvestmentEventType.BENEFIT_RECEIPT, status: 'CONFIRMED', eventDate: '2026-02-01', amount: 200000 },
+      ]);
+
+      await expect(service.getPerformance(12, 42, true)).resolves.toMatchObject({
+        investmentId: 12,
+        performanceHistorySource: 'investment_event',
+        performanceHistory: [
+          { currentValue: 400000, investedValue: 400000, gainLossValue: 0, gainLossPercentage: 0, source: 'estimated' },
+          { currentValue: 200000, investedValue: 400000, gainLossValue: 0, gainLossPercentage: 0, source: 'estimated' },
+        ],
+      });
+      await expect(service.getPerformance(12, 42)).resolves.toMatchObject({ performanceHistorySource: null, performanceHistory: [] });
+    });
+
     it('returns null without loading history for an investment the user cannot access', async () => {
       repository.findOne.mockResolvedValue(null);
 

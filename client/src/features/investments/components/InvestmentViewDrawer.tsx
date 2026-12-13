@@ -577,6 +577,7 @@ export function InvestmentViewDrawer({
   performanceLoading = false,
   performanceError = null,
   onRetryHistory,
+  portfolioValuation = false,
 }) {
   const formatCurrencyAmount = useCurrencyFormatter();
   const formatInvestmentDate = useDateFormatter("Not set");
@@ -859,14 +860,14 @@ export function InvestmentViewDrawer({
   const effectiveCurrentValue = Number(
     investment?.currentValue ?? investment?.totalInvested ?? 0,
   );
-  const effectiveTotalInvested = Number(investment?.totalInvested ?? 0);
+  const effectiveTotalInvested = Number(portfolioValuation ? investment?.totalContributed ?? investment?.totalInvested ?? 0 : investment?.totalInvested ?? 0);
   const isClosedInvestment =
     String(investment?.status || '').trim().toLowerCase() === 'closed';
-  const totalReturnValue = isClosedInvestment && investment?.realizedProfitLoss != null
+  const totalReturnValue = portfolioValuation ? investment?.gainLossAmount ?? null : isClosedInvestment && investment?.realizedProfitLoss != null
     ? Number(investment.realizedProfitLoss)
     : effectiveCurrentValue - effectiveTotalInvested;
   const totalReturnPercentage =
-    isClosedInvestment && investment?.realizedProfitLossPercentage != null
+    portfolioValuation ? investment?.gainLossPercentage ?? null : isClosedInvestment && investment?.realizedProfitLossPercentage != null
       ? Number(investment.realizedProfitLossPercentage)
       : effectiveTotalInvested > 0
       ? (totalReturnValue / effectiveTotalInvested) * 100
@@ -3087,13 +3088,13 @@ export function InvestmentViewDrawer({
                 },
                 {
                   label: "Profit / Loss",
-                  value: `${totalReturnValue >= 0 ? "+" : ""}${formatInvestmentCurrency(totalReturnValue)}`,
+                  value: totalReturnValue == null ? "Unavailable" : `${totalReturnValue >= 0 ? "+" : ""}${formatInvestmentCurrency(totalReturnValue)}`,
                   color: totalReturnColor,
                 },
                 {
                   label: "Return",
                   value:
-                    effectiveTotalInvested > 0
+                    effectiveTotalInvested > 0 && totalReturnPercentage != null
                       ? `${totalReturnPercentage >= 0 ? "+" : ""}${totalReturnPercentage.toFixed(1)}%`
                       : "—",
                   color: totalReturnColor,

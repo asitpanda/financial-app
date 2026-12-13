@@ -36,7 +36,7 @@ describe("Sidebar", () => {
     expect(logout).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it("collapses the navigation labels when the menu control is activated", () => {
+  it("keeps reserved and visible widths aligned when navigation is collapsed and expanded", () => {
     const { container } = renderWithProviders(
       <Sidebar activeRoute="dashboard">
         <div>Current screen</div>
@@ -45,6 +45,10 @@ describe("Sidebar", () => {
 
     expect(screen.getByText("FinanceApp")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
+    const drawer = container.querySelector(".MuiDrawer-docked");
+    const paper = container.querySelector(".MuiDrawer-paper");
+    expect(drawer).toHaveStyle({ width: "240px" });
+    expect(paper).toHaveStyle({ width: "240px" });
     const menuIcon = container.querySelector("svg");
     expect(menuIcon).not.toBeNull();
 
@@ -52,5 +56,13 @@ describe("Sidebar", () => {
 
     expect(screen.queryByText("FinanceApp")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dashboard" })).not.toBeInTheDocument();
+    expect(drawer).toHaveStyle({ width: "60px" });
+    expect(paper).toHaveStyle({ width: "60px" });
+
+    fireEvent.click(menuIcon!);
+
+    expect(screen.getByText("FinanceApp")).toBeInTheDocument();
+    expect(drawer).toHaveStyle({ width: "240px" });
+    expect(paper).toHaveStyle({ width: "240px" });
   });
 });

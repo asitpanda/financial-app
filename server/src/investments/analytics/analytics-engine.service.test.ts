@@ -80,7 +80,124 @@ describe('AnalyticsEngineService', () => {
     vi.useRealTimers();
   });
 
+  describe('resolveInvestmentPortfolioValue', () => {
+    it.each(['INVESTMENT', 'INSURANCE_SAVINGS'] as const)('uses recorded funding less actual receipts for %s without a snapshot', (accountingTreatment) => {
+      const result = createService().resolveInvestmentPortfolioValue(investment({ accountingTreatment, currentValue: 999999 }), [], new Date('2026-01-31'), [
+        event({ eventType: accountingTreatment === 'INSURANCE_SAVINGS' ? InvestmentEventType.PREMIUM : InvestmentEventType.CONTRIBUTION, amount: 400000 }),
+        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 200000 }),
+        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 50000 }),
+      ]);
+      expect(result).toEqual({ value: 200000, source: 'estimated' });
+    });
+
+    it.each([250000, 0])('prefers the latest valid recorded snapshot including %s', (marketValue) => {
+      const result = createService().resolveInvestmentPortfolioValue(investment({ accountingTreatment: 'INSURANCE_SAVINGS' }), [
+        snapshot({ id: 1, snapshotDate: '2026-01-15', marketValue: 100 }),
+        snapshot({ id: 2, snapshotDate: '2026-01-15', marketValue }),
+        snapshot({ id: 3, snapshotDate: '2026-01-20', marketValue: -1 }),
+        snapshot({ id: 4, snapshotDate: '2026-02-01', marketValue: 999999 }),
+      ], new Date('2026-01-31'), [event({ eventType: InvestmentEventType.PREMIUM, amount: 400000 })]);
+      expect(result).toEqual({ value: marketValue, source: 'snapshot' });
+    });
+
+    it('ignores future and unconfirmed receipts and floors exhausted funding at zero', () => {
+      const holding = investment();
+      const events = [event(), event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 20 }),
+        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 500, status: 'PENDING' }),
+        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 500, eventDate: '2026-02-01' })];
+      expect(createService().resolveInvestmentPortfolioValue(holding, [], new Date('2026-01-31'), events)).toEqual({ value: 80, source: 'estimated' });
+      expect(createService().resolveInvestmentPortfolioValue(holding, [], new Date('2026-02-02'), events)).toEqual({ value: 0, source: 'estimated' });
+    });
+
+    it.each([
+      { accountingTreatment: 'PROTECTION_EXPENSE' as const },
+      { status: 'closed', closedAt: new Date('2026-01-15') },
+    ])('excludes protection or settled wealth even with a snapshot: %j', (overrides) => {
+      expect(createService().resolveInvestmentPortfolioValue(investment(overrides), [snapshot()], new Date('2026-01-31'), [event()])).toEqual({ value: 0, source: 'estimated' });
+    });
+  });
+
   describe('calculate', () => {
+    it.each([null, 90, 0])('preserves savings capital and receipts independently of policy valuation %s', async (policyValue) => {
+      const [point] = await createService().calculate(query(), {
+        investments: [
+          investment(),
+          investment({ id: 2, assetType: 'INSURANCE', accountingTreatment: 'INSURANCE_SAVINGS', totalInvested: 80, currentValue: 999, currentValueSource: 'manual' }),
+          investment({ id: 3, accountingTreatment: 'PROTECTION_EXPENSE', totalInvested: 5000 }),
+        ],
+        events: [
+          event(),
+          event({ investmentId: 2, eventType: InvestmentEventType.PREMIUM, amount: 80 }),
+          event({ investmentId: 2, eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 10 }),
+          event({ investmentId: 3, eventType: InvestmentEventType.PREMIUM, amount: 5000 }),
+        ],
+        snapshots: [snapshot({ marketValue: 120 }), ...(policyValue == null ? [] : [snapshot({ investmentId: 2, marketValue: policyValue })])],
+      });
+
+      expect(point.state).toEqual({
+        cumulativeInvested: 180,
+        cumulativeWithdrawn: 0,
+        cumulativeReceived: 10,
+        portfolioValue: 120 + (policyValue ?? 70),
+        returnAmount: (policyValue ?? 70) - 50,
+      });
+      expect(point.breakdown).toEqual({ invested: { EQUITY: 100, INSURANCE: 80 }, returns: { EQUITY: 20, INSURANCE: (policyValue ?? 70) - 70 } });
+      expect(point.dataQuality.portfolioValue).toBe(policyValue == null ? 'derived' : 'observed');
+      expect(point.activity.newPremium).toBe(80);
+      expect(point.activity.newBenefitReceipt).toBe(10);
+    });
+
+    it('itemizes the exact monthly capital total with chronological contributions and savings premiums', async () => {
+      const points = await createService().calculate(query({ includeCapitalAdditions: true }), {
+        investments: [
+          investment(),
+          investment({ id: 2, name: 'Savings policy', accountingTreatment: 'INSURANCE_SAVINGS' }),
+          investment({ id: 3, accountingTreatment: 'PROTECTION_EXPENSE' }),
+        ],
+        snapshots: [],
+        events: [
+          event({ id: 2, amount: 25, eventDate: '2026-01-31T23:59:59.999Z' }),
+          event({ id: 1, amount: 100 }),
+          event({ id: 3, investmentId: 2, amount: 50, eventDate: '2026-01-10T00:00:00.000Z' }),
+          event({ id: 4, investmentId: 2, eventType: InvestmentEventType.PREMIUM, amount: 75, eventDate: '2026-01-20T00:00:00.000Z' }),
+          event({ id: 5, amount: 0, eventDate: '2026-01-21T00:00:00.000Z' }),
+          event({ eventType: InvestmentEventType.OPENING_BALANCE, amount: 1000 }),
+          event({ eventType: InvestmentEventType.OPENING_INCOME_CREDIT, amount: 1000 }),
+          event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 1000 }),
+          event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 10 }),
+          event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 10 }),
+          event({ status: 'PENDING', amount: 1000 }),
+          event({ status: 'SKIPPED', amount: 1000 }),
+          event({ investmentId: 3, eventType: InvestmentEventType.PREMIUM, amount: 1000 }),
+          event({ eventDate: '2025-12-31T23:59:59.999Z', amount: 1000 }),
+          event({ eventDate: '2026-02-01T00:00:00.000Z', amount: 1000 }),
+        ],
+      });
+
+      expect(points).toHaveLength(1);
+      expect(points[0].capitalAdditions).toEqual([
+        { eventId: 1, investmentId: '1', investmentName: 'Portfolio holding', eventDate: '2026-01-01T00:00:00.000Z', type: 'CONTRIBUTION', amount: 100 },
+        { eventId: 3, investmentId: '2', investmentName: 'Savings policy', eventDate: '2026-01-10T00:00:00.000Z', type: 'PREMIUM', amount: 50 },
+        { eventId: 4, investmentId: '2', investmentName: 'Savings policy', eventDate: '2026-01-20T00:00:00.000Z', type: 'PREMIUM', amount: 75 },
+        { eventId: 5, investmentId: '1', investmentName: 'Portfolio holding', eventDate: '2026-01-21T00:00:00.000Z', type: 'CONTRIBUTION', amount: 0 },
+        { eventId: 2, investmentId: '1', investmentName: 'Portfolio holding', eventDate: '2026-01-31T23:59:59.999Z', type: 'CONTRIBUTION', amount: 25 },
+      ]);
+      expect(points[0].activity.newContribution).toBe(125);
+      expect(points[0].activity.newPremium).toBe(125);
+      expect(points[0].capitalAdditions?.reduce((total, addition) => total + addition.amount, 0))
+        .toBe(points[0].activity.newContribution + points[0].activity.newPremium);
+    });
+
+    it('distinguishes an empty capital detail list from unrequested details', async () => {
+      const facts: AnalyticsFacts = { investments: [investment()], snapshots: [], events: [] };
+      const [withDetails] = await createService().calculate(query({ includeCapitalAdditions: true }), facts);
+      const [withoutDetails] = await createService().calculate(query(), facts);
+
+      expect(withDetails.capitalAdditions).toEqual([]);
+      expect(withDetails.activity.newContribution + withDetails.activity.newPremium).toBe(0);
+      expect(withoutDetails).not.toHaveProperty('capitalAdditions');
+    });
+
     it('reconciles monthly activity, principal, income and withdrawals at inclusive date boundaries', async () => {
       const facts: AnalyticsFacts = {
         investments: [investment()],
@@ -137,14 +254,14 @@ describe('AnalyticsEngineService', () => {
 
       expect(points[0]).toMatchObject({
         activity: { newContribution: 0, newWithdrawal: 0, newPremium: 0, newIncomeCredit: 0, netCashFlow: 0 },
-        state: { cumulativeInvested: 375, cumulativeWithdrawn: 0, portfolioValue: 395, returnAmount: 20 },
-        breakdown: { invested: { EQUITY: 150, BOND: 200, OTHER: 25 }, returns: { EQUITY: 20, BOND: 0, OTHER: 0 } },
+        state: { cumulativeInvested: 375, cumulativeWithdrawn: 0, portfolioValue: 395, returnAmount: null },
+        breakdown: { invested: { EQUITY: 150, BOND: 200, OTHER: 25 }, returns: { EQUITY: null, BOND: null, OTHER: null } },
         valueSources: { snapshot: 130, derived: 40, invested: 225 },
         dataQuality: { cashFlow: 'complete', portfolioValue: 'observed' },
       });
     });
 
-    it('counts savings premiums as cash flow but values savings only when a snapshot exists and excludes protection', async () => {
+    it('estimates savings from premiums less receipts before a snapshot and excludes protection', async () => {
       const points = await createService().calculate(query({ to: new Date('2026-02-28T23:59:59.999Z') }), {
         investments: [
           investment({ accountingTreatment: 'INSURANCE_SAVINGS', assetType: 'INSURANCE' }),
@@ -161,18 +278,18 @@ describe('AnalyticsEngineService', () => {
       });
 
       expect(points[0]).toMatchObject({
-        activity: { newContribution: 0, newWithdrawal: 10, newPremium: 175, newIncomeCredit: 0, netCashFlow: 165 },
-        state: { cumulativeInvested: 0, cumulativeWithdrawn: 10, portfolioValue: 0, returnAmount: 0 },
-        breakdown: { invested: {}, returns: {} },
-        valueSources: { snapshot: 0, derived: 0, invested: 0 },
-        dataQuality: { cashFlow: 'complete', portfolioValue: 'unknown' },
+        activity: { openingCapital: 25, newContribution: 0, newWithdrawal: 10, newPremium: 150, newIncomeCredit: 0, netCashFlow: 140 },
+        state: { cumulativeInvested: 175, cumulativeWithdrawn: 10, cumulativeReceived: 10, portfolioValue: 165, returnAmount: 0 },
+        breakdown: { invested: { INSURANCE: 175 }, returns: { INSURANCE: 0 } },
+        valueSources: { snapshot: 0, derived: 165, invested: 0 },
+        dataQuality: { cashFlow: 'partial', portfolioValue: 'derived' },
       });
       expect(points[1]).toMatchObject({
         activity: { newContribution: 0, newWithdrawal: 0, newPremium: 0, newIncomeCredit: 0, netCashFlow: 0 },
-        state: { cumulativeInvested: 175, cumulativeWithdrawn: 10, portfolioValue: 150, returnAmount: -25 },
-        breakdown: { invested: { INSURANCE: 175 }, returns: { INSURANCE: -25 } },
+        state: { cumulativeInvested: 175, cumulativeWithdrawn: 10, cumulativeReceived: 10, portfolioValue: 150, returnAmount: -15 },
+        breakdown: { invested: { INSURANCE: 175 }, returns: { INSURANCE: -15 } },
         valueSources: { snapshot: 150, derived: 0, invested: 0 },
-        dataQuality: { cashFlow: 'complete', portfolioValue: 'observed' },
+        dataQuality: { cashFlow: 'partial', portfolioValue: 'observed' },
       });
     });
 
@@ -188,8 +305,8 @@ describe('AnalyticsEngineService', () => {
       });
 
       expect(points[0]).toMatchObject({
-        state: { cumulativeInvested: 100, cumulativeWithdrawn: 0, portfolioValue: 70, returnAmount: -30 },
-        breakdown: { invested: { INSURANCE: 100 }, returns: { INSURANCE: -30 } },
+        state: { cumulativeInvested: 100, cumulativeWithdrawn: 0, portfolioValue: 70, returnAmount: null },
+        breakdown: { invested: { INSURANCE: 100 }, returns: { INSURANCE: null } },
         valueSources: { snapshot: 70, derived: 0, invested: 0 },
         dataQuality: { cashFlow: 'complete', portfolioValue: 'observed' },
       });
@@ -206,7 +323,7 @@ describe('AnalyticsEngineService', () => {
       expect(points[0].state).toEqual({ cumulativeInvested: 25, cumulativeWithdrawn: 0, portfolioValue: 25, returnAmount: 0 });
     });
 
-    it('returns zero states and marks empty later periods as carried forward', async () => {
+    it('keeps wealth and performance unknown when no portfolio facts exist', async () => {
       const points = await createService().calculate(query({ to: new Date('2026-02-01T00:00:00.000Z') }), {
         investments: [], events: [], snapshots: [],
       });
@@ -214,11 +331,11 @@ describe('AnalyticsEngineService', () => {
       expect(points).toHaveLength(2);
       for (const point of points) {
         expect(point.activity).toEqual({ newContribution: 0, newWithdrawal: 0, newPremium: 0, newIncomeCredit: 0, netCashFlow: 0 });
-        expect(point.state).toEqual({ cumulativeInvested: 0, cumulativeWithdrawn: 0, portfolioValue: 0, returnAmount: 0 });
+        expect(point.state).toEqual({ cumulativeInvested: 0, cumulativeWithdrawn: 0, cumulativeReceived: 0, portfolioValue: null, returnAmount: null });
         expect(point.breakdown).toEqual({ invested: {}, returns: {} });
         expect(point.valueSources).toEqual({ snapshot: 0, derived: 0, invested: 0 });
       }
-      expect(points.map((point) => point.dataQuality.portfolioValue)).toEqual(['unknown', 'carried_forward']);
+      expect(points.map((point) => point.dataQuality.portfolioValue)).toEqual(['unknown', 'unknown']);
     });
 
     it('labels invested-only values as carried forward rather than observed or event-derived', async () => {
@@ -228,7 +345,7 @@ describe('AnalyticsEngineService', () => {
         snapshots: [snapshot({ snapshotDate: null }), snapshot({ snapshotDate: '2026-02-01T00:00:00.000Z' })],
       });
 
-      expect(points[0].state).toEqual({ cumulativeInvested: 100, cumulativeWithdrawn: 0, portfolioValue: 100, returnAmount: 0 });
+      expect(points[0].state).toEqual({ cumulativeInvested: 100, cumulativeWithdrawn: 0, cumulativeReceived: 0, portfolioValue: 100, returnAmount: null });
       expect(points[0].valueSources).toEqual({ snapshot: 0, derived: 0, invested: 100 });
       expect(points[0].dataQuality).toEqual({ cashFlow: 'complete', portfolioValue: 'carried_forward' });
     });

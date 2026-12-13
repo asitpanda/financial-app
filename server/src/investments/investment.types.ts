@@ -154,6 +154,7 @@ export type ResolvedAnalyticsRecord = {
   returnAmount: number;
   timelineStartDate: Date;
   snapshots: SnapshotLike[];
+  events?: EventLike[];
 };
 
 export type TimeSeriesPoint = {

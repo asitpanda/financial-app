@@ -237,8 +237,8 @@ export interface InvestmentDashboardSeriesPoint {
 export interface InvestmentDashboardPortfolioGrowthPoint {
 	label: string;
 	investedToDate: number;
-	currentValueToDate: number;
-	returnToDate: number;
+	currentValueToDate: number | null;
+	returnToDate: number | null;
 	snapshotBackedValue: number;
 	estimatedValue: number;
 	investedOnlyValue: number;
@@ -317,8 +317,18 @@ export interface InvestmentDashboardPeriod {
 	endDate: string;
 }
 
+export interface InvestmentCapitalAddition {
+	eventId: string | number | null;
+	investmentId: string;
+	investmentName: string;
+	eventDate: string;
+	type: "CONTRIBUTION" | "PREMIUM";
+	amount: number;
+}
+
 export interface InvestmentDashboardPoint {
 	period: InvestmentDashboardPeriod;
+	capitalAdditions?: InvestmentCapitalAddition[];
 	activity: {
 		openingCapital?: number;
 		openingIncomeCredit?: number;
@@ -333,10 +343,10 @@ export interface InvestmentDashboardPoint {
 		cumulativeInvested: number;
 		cumulativeWithdrawn: number;
 		cumulativeReceived?: number;
-		portfolioValue: number;
-		returnAmount: number;
+		portfolioValue: number | null;
+		returnAmount: number | null;
 	};
-	breakdown?: { invested: Record<string, number>; returns: Record<string, number> };
+	breakdown?: { invested: Record<string, number>; returns: Record<string, number | null> };
 	valueSources?: { snapshot: number; derived: number; invested: number };
 	dataQuality: {
 		cashFlow: string;
@@ -371,7 +381,7 @@ export interface InvestmentDashboardWidgetResponse {
 	widgets: {
 		kpis: {
 			totalContributions: { value: number; investments: number; insuranceSavings: number };
-			currentPortfolioValue: { value: number; investments: number; insuranceSavings: number; returnAmount: number; returnPercentage: number };
+			currentPortfolioValue: { value: number; investments: number; insuranceSavings: number; returnAmount: number | null; returnPercentage: number | null };
 			upcomingMaturity: { value: number; investments: number; insuranceSavings: number; recordedCount?: number; unrecordedCount?: number };
 			insuranceCover: { value: number; protection: number; savingsLinked: number };
 			insurancePremiumsPaid: { value: number; savingsLinked: number; protection: number };

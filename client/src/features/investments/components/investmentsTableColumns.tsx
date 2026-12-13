@@ -20,7 +20,8 @@ import { getProfitLossMuiColor } from "../../../colors";
 const getInvestmentReturnMetrics = (investment: Investment) => {
   if (
     investment.accountingTreatment === "PROTECTION_EXPENSE" ||
-    investment.accountingTreatment === "INSURANCE_SAVINGS"
+    (investment.accountingTreatment === "INSURANCE_SAVINGS" &&
+      !["snapshot", "valuation_snapshot", "estimated"].includes(String(investment.currentValueSource).toLowerCase()))
   ) {
     return null;
   }
@@ -92,10 +93,8 @@ export const getInvestmentsTableColumns = ({
       renderCell: ({ row }) => {
         const hasCurrentValue =
           row.accountingTreatment !== "PROTECTION_EXPENSE" &&
-          !(
-            row.accountingTreatment === "INSURANCE_SAVINGS" &&
-            row.currentValueSource === "invested"
-          ) &&
+          (row.accountingTreatment !== "INSURANCE_SAVINGS" ||
+            ["snapshot", "valuation_snapshot", "estimated"].includes(String(row.currentValueSource).toLowerCase())) &&
           row.currentValue != null;
 
         return (
@@ -117,7 +116,7 @@ export const getInvestmentsTableColumns = ({
                   : "Not recorded"}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {`Invested ${formatCurrency(row.totalInvested || 0, row.currency)}`}
+              {`Invested ${formatCurrency(row.totalContributed ?? row.totalInvested ?? 0, row.currency)}`}
             </Typography>
           </Box>
         );
@@ -151,20 +150,16 @@ export const getInvestmentsTableColumns = ({
                   : "inherit",
               }}
             >
-              {row.accountingTreatment === "INSURANCE_SAVINGS"
-                ? "See benefits"
-                : metrics
-                  ? formatCurrency(metrics.returnAmount, row.currency)
-                  : "Not available"}
+              {metrics
+                ? formatCurrency(metrics.returnAmount, row.currency)
+                : row.accountingTreatment === "INSURANCE_SAVINGS" ? "Unavailable" : "Not available"}
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              {row.accountingTreatment === "INSURANCE_SAVINGS"
-                ? "Benefits tracked separately"
-                : row.accountingTreatment === "PROTECTION_EXPENSE"
+              {row.accountingTreatment === "PROTECTION_EXPENSE"
                   ? "Not applicable for protection"
                   : metrics
                     ? `${metrics.returnPercentage >= 0 ? "+" : ""}${metrics.returnPercentage.toFixed(1)}%`
-                    : "Waiting for cost and value"}
+                    : row.accountingTreatment === "INSURANCE_SAVINGS" ? "Waiting for capital or settlement history" : "Waiting for cost and value"}
             </Typography>
           </Box>
         );
@@ -179,16 +174,14 @@ export const getInvestmentsTableColumns = ({
       renderCell: ({ row }) => {
         const hasCurrentValue =
           row.accountingTreatment !== "PROTECTION_EXPENSE" &&
-          !(
-            row.accountingTreatment === "INSURANCE_SAVINGS" &&
-            row.currentValueSource === "invested"
-          ) &&
+          (row.accountingTreatment !== "INSURANCE_SAVINGS" ||
+            ["snapshot", "valuation_snapshot", "estimated"].includes(String(row.currentValueSource).toLowerCase())) &&
           row.currentValue != null;
         const valuationStatus =
           row.accountingTreatment === "PROTECTION_EXPENSE"
             ? "No investment value"
             : row.accountingTreatment === "INSURANCE_SAVINGS" &&
-                row.currentValueSource === "invested"
+              !hasCurrentValue
               ? "Policy value not recorded"
               : ["snapshot", "valuation_snapshot"].includes(String(row.currentValueSource)) &&
               hasCurrentValue
@@ -197,7 +190,7 @@ export const getInvestmentsTableColumns = ({
                   ? "Observed · value not recorded"
                   : ["estimated", "manual"].includes(String(row.currentValueSource)) &&
                 hasCurrentValue
-                  ? `Estimated${row.lastValuationAt ? ` · valued ${formatDate(row.lastValuationAt)}` : ""}`
+                  ? "Estimated from funding less receipts"
               : row.currentValueSource === "invested" && hasCurrentValue
                     ? "Estimated from contributed capital"
                 : row.lastValuationAt && hasCurrentValue

@@ -5,7 +5,7 @@ import {
   getInvestmentCategoryOptions,
   normalizeInvestmentForUi,
 } from '../../utils/investmentHelpers';
-import type { AccountingTreatment, Investment } from './types/investment.types';
+import type { AccountingTreatment, Investment, InvestmentCapitalAddition } from './types/investment.types';
 import type { InvestmentAssetTaxonomyNode } from './types/investmentAssetTaxonomy.types';
 
 export type {
@@ -66,6 +66,7 @@ export interface InvestmentSeriesPoint {
 export interface InvestmentCapitalDeploymentPoint {
   label: string;
   invested: number;
+  capitalAdditions?: InvestmentCapitalAddition[];
 }
 
 export interface InvestmentValueSourceSummary {
@@ -740,7 +741,7 @@ export const getInvestmentHoldingPerformanceRows = (
   months: number | null = 12,
 ): InvestmentCategoryPerformanceRow[] => {
   const records = getResolvedInvestmentRecords(investments).filter((item) =>
-    isPortfolioInvestment(item.investment),
+    getAccountingTreatment(item.investment) !== 'PROTECTION_EXPENSE',
   );
   const currentMonth = dayjs().startOf('month');
 
@@ -752,9 +753,9 @@ export const getInvestmentHoldingPerformanceRows = (
     const monthPoints = Array.from({ length: trendMonths }, (_, index) =>
       startMonth.add(index, 'month').endOf('month'),
     );
-    const invested = record.investedAmount;
-    const currentValue = record.currentValue;
-    const returnAmount = currentValue - invested;
+    const invested = record.investment.totalContributed ?? record.investedAmount;
+    const currentValue = record.investment.currentValue ?? record.currentValue;
+    const returnAmount = record.investment.gainLossAmount ?? currentValue + (record.investment.totalReceived ?? 0) - invested;
     const returnPercentage = invested > 0 ? (returnAmount / invested) * 100 : 0;
     const assetTypeKey = String(
       record.investment.assetType || record.investment.type || record.investment.category || 'OTHER',
@@ -1202,7 +1203,11 @@ export const getInsurancePositionData = (
       const cover = items.reduce((sum, item) => sum + Number(item.insuranceCover || 0), 0);
       const premium = items.reduce((sum, item) => sum + Number(item.premiumsPaid ?? item.totalInvested ?? 0), 0);
       const annPremium = items.reduce((sum, item) => sum + getAnnualizedPremium(item), 0);
-      const val = items.reduce((sum, item) => sum + Number(item.currentValue || 0), 0);
+      const hasPolicyValues = items.every((item) =>
+        getAccountingTreatment(item) === 'INSURANCE_SAVINGS' &&
+        ['snapshot', 'valuation_snapshot', 'estimated'].includes(String(item.currentValueSource).toLowerCase()),
+      );
+      const val = hasPolicyValues ? items.reduce((sum, item) => sum + Number(item.currentValue ?? 0), 0) : undefined;
       const benefits = items.reduce(
         (sum, item) =>
           sum +
@@ -1236,7 +1241,7 @@ export const getInsurancePositionData = (
         insuranceCover: cover,
         totalInvestedOrPremium: premium,
         annualPremium: annPremium,
-        currentValue: val > 0 ? val : undefined,
+        currentValue: val,
         expectedBenefits: benefits,
         nextDueDate: nextDue?.dueDate,
         nextDueAmount: nextDue?.dueAmount,
@@ -1268,7 +1273,9 @@ export const getInsurancePositionData = (
       insuranceCover: Number(item.insuranceCover || 0),
       totalInvestedOrPremium: Number(item.premiumsPaid ?? item.totalInvested ?? 0),
       annualPremium: getAnnualizedPremium(item),
-      currentValue: Number(item.currentValue || 0) > 0 ? Number(item.currentValue) : undefined,
+      currentValue: getAccountingTreatment(item) === 'INSURANCE_SAVINGS' &&
+        ['snapshot', 'valuation_snapshot', 'estimated'].includes(String(item.currentValueSource).toLowerCase())
+        ? Number(item.currentValue ?? 0) : undefined,
       expectedBenefits: benefits,
       nextBenefitLabel,
       nextBenefitAmount,

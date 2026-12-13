@@ -237,4 +237,21 @@ describe('investment selectors', () => {
       activePoliciesCount: 2,
     });
   });
+
+  it('accepts runtime insurance estimates and observed zero but rejects raw manual and protection values', () => {
+    const result = getInsurancePositionData([
+      investment({ id: 'manual', assetType: 'INSURANCE', accountingTreatment: 'INSURANCE_SAVINGS', currentValue: 500, currentValueSource: 'manual', premiumsPaid: 80 }),
+      investment({ id: 'zero', assetType: 'INSURANCE', accountingTreatment: 'INSURANCE_SAVINGS', currentValue: 0, currentValueSource: 'valuation_snapshot', premiumsPaid: 80 }),
+      investment({ id: 'estimated', assetType: 'INSURANCE', accountingTreatment: 'INSURANCE_SAVINGS', currentValue: 70, currentValueSource: 'estimated', premiumsPaid: 80 }),
+      investment({ id: 'protection', assetType: 'INSURANCE', accountingTreatment: 'PROTECTION_EXPENSE', currentValue: 5000, currentValueSource: 'valuation_snapshot', premiumsPaid: 100 }),
+    ], []);
+
+    expect(result.policyRows.find((row) => row.key === 'manual')?.currentValue).toBeUndefined();
+    expect(result.policyRows.find((row) => row.key === 'zero')?.currentValue).toBe(0);
+    expect(result.policyRows.find((row) => row.key === 'estimated')?.currentValue).toBe(70);
+    expect(result.policyRows.find((row) => row.key === 'protection')?.currentValue).toBeUndefined();
+    expect(result.categoryRows[0].currentValue).toBeUndefined();
+    expect(result.summary.savingsPremiumPaid).toBe(240);
+    expect(result.summary.protectionPremiumPaid).toBe(100);
+  });
 });

@@ -141,22 +141,26 @@ export default function Investments() {
       benefitsByInvestmentId.set(key, benefits);
     }
 
-    return getNormalizedInvestments(rawInvestments, taxonomyNodes).map((investment) => ({
+    const portfolioAssets = new Map((dashboardAnalyticsQuery.data?.widgets.assets ?? []).map((investment) => [String(investment.id), investment]));
+    const resolvedInvestments = rawInvestments.map((investment) => ({ ...investment, ...portfolioAssets.get(String(investment.id)) }));
+    return getNormalizedInvestments(resolvedInvestments, taxonomyNodes).map((investment) => ({
       ...investment,
       benefits: benefitsByInvestmentId.get(String(investment.id)) ?? [],
     }));
-  }, [rawInvestments, taxonomyNodes, investmentBenefitsData]);
+  }, [rawInvestments, taxonomyNodes, investmentBenefitsData, dashboardAnalyticsQuery.data]);
 
+  const selectedPortfolioAsset = dashboardAnalyticsQuery.data?.widgets.assets.find((investment) => String(investment.id) === String(selectedInvestmentId));
   const selectedInvestmentSummary = getInvestmentSelectedById(
     summaryInvestments,
     selectedInvestmentId,
-  );
+  ) ?? (selectedPortfolioAsset ? normalizeInvestmentForUi(selectedPortfolioAsset, taxonomyNodes) : null);
   const selectedInvestmentQuery = useInvestment(selectedInvestmentId);
   const investmentDetailEnabled =
     drawerOpen && selectedInvestmentId != null && selectedInvestmentId !== "";
   const selectedInvestmentPerformanceQuery = useInvestmentPerformance(
     selectedInvestmentId,
     investmentDetailEnabled && drawerMode === "view",
+    true,
   );
   const selectedInvestmentEventsQuery = useInvestmentEventsByInvestment(
     selectedInvestmentId,
@@ -175,6 +179,15 @@ export default function Investments() {
 
     return {
       ...selectedInvestmentBase,
+      ...(selectedInvestmentSummary ? {
+        currentValue: selectedInvestmentSummary.currentValue,
+        currentValueSource: selectedInvestmentSummary.currentValueSource,
+        lastValuationAt: selectedInvestmentSummary.lastValuationAt,
+        totalContributed: selectedInvestmentSummary.totalContributed,
+        totalReceived: selectedInvestmentSummary.totalReceived,
+        gainLossAmount: selectedInvestmentSummary.gainLossAmount,
+        gainLossPercentage: selectedInvestmentSummary.gainLossPercentage,
+      } : {}),
       investmentEvents:
         selectedInvestmentEventsQuery.data ??
         selectedInvestmentBase.investmentEvents ??
@@ -194,6 +207,7 @@ export default function Investments() {
     };
   }, [
     selectedInvestmentBase,
+    selectedInvestmentSummary,
     selectedInvestmentEventsQuery.data,
     selectedInvestmentPerformanceQuery.data,
     selectedInvestmentSnapshotsQuery.data,
@@ -284,6 +298,7 @@ export default function Investments() {
     : deploymentPoints;
   const timeSeriesData = selectedDeploymentPoints.map((point) => ({
     label: point.period.label,
+    capitalAdditions: point.capitalAdditions,
     invested:
       Number(point.activity.newContribution ?? 0) +
       Number(point.activity.newPremium ?? 0),
@@ -292,7 +307,7 @@ export default function Investments() {
     label: point.period.label,
     investedToDate: point.state.cumulativeInvested,
     currentValueToDate: point.state.portfolioValue,
-    returnToDate: point.state.returnAmount ?? 0,
+    returnToDate: point.state.returnAmount,
     snapshotBackedValue: point.valueSources?.snapshot ?? 0,
     estimatedValue: point.valueSources?.derived ?? 0,
     investedOnlyValue: point.valueSources?.invested ?? 0,
@@ -564,6 +579,7 @@ export default function Investments() {
       ) : null}
 
       <InvestmentViewDrawer
+        portfolioValuation
         open={
           drawerOpen &&
           drawerMode === "view" &&

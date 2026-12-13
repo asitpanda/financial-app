@@ -18,46 +18,38 @@ export default function CapitalDeploymentChart({
   formatValue,
 }: CapitalDeploymentChartProps) {
   const maxAmount = Math.max(...data.map((point) => point.invested), 1);
-  const minChartWidth = Math.max(data.length * 64, 480);
+  const xAxisStep = Math.max(1, Math.ceil((data.length - 1) / 3));
 
   return (
-    <Stack spacing={1.5}>
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <Typography variant="caption" color="text.secondary">
-          {isDrillMode ? "Monthly contributions" : "Annual contributions"}
-        </Typography>
-        {isDrillMode ? (
+    <Stack spacing={1.5} sx={{ height: "100%", minWidth: 0 }}>
+      {isDrillMode ? (
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
           <AppButton size="small" variant="text" onClick={onBack}>
             Back to years
           </AppButton>
-        ) : null}
-      </Box>
-      <Box sx={{ overflowX: "auto", pb: 0.5 }}>
+        </Box>
+      ) : null}
+      <Box sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         <Box
           role="group"
           aria-label={`${isDrillMode ? "Monthly" : "Annual"} gross capital deployment chart`}
           sx={{
             display: "grid",
-            gridTemplateColumns: `repeat(${Math.max(data.length, 1)}, minmax(48px, 1fr))`,
+            gridTemplateColumns: `repeat(${Math.max(data.length, 1)}, minmax(0, 1fr))`,
             alignItems: "end",
-            gap: 1,
-            minWidth: minChartWidth,
-            height: 250,
-            borderBottom: "1px solid",
-            borderColor: "divider",
+            columnGap: { xs: 0.5, sm: 1 },
+            height: "100%",
           }}
         >
-          {data.map((point) => (
+          {data.map((point, index) => (
             <ButtonBase
               key={point.label}
-              disabled={isDrillMode}
               onClick={() => onDrill(point.label)}
-              aria-label={`${point.label}: ${formatValue(point.invested)} gross capital added`}
+              aria-label={`${point.label}: ${formatValue(point.invested)} gross capital added; ${isDrillMode ? "view capital additions" : "view months"}`}
               title={`${point.label}: ${formatValue(point.invested)}`}
               sx={{
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "flex-end",
+                display: "grid",
+                gridTemplateRows: "minmax(0, 1fr) 32px",
                 alignItems: "stretch",
                 height: "100%",
                 minWidth: 0,
@@ -69,19 +61,47 @@ export default function CapitalDeploymentChart({
                 },
               }}
             >
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ mb: 0.5 }}>
-                {formatValue(point.invested)}
-              </Typography>
               <Box
                 sx={{
-                  height: `${(point.invested / maxAmount) * 72}%`,
-                  minHeight: point.invested > 0 ? 3 : 0,
-                  bgcolor: "primary.main",
-                  opacity: 0.72,
-                  borderRadius: "4px 4px 0 0",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "flex-end",
+                  minHeight: 0,
+                  borderBottom: "1px solid",
+                  borderColor: "divider",
                 }}
-              />
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ mt: 0.75 }}>
+              >
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ mb: 0.5, flexShrink: 0 }}>
+                  {formatValue(point.invested)}
+                </Typography>
+                <Box
+                  sx={{
+                    height: `calc((100% - 24px) * ${point.invested / maxAmount})`,
+                    minHeight: point.invested > 0 ? 3 : 0,
+                    flexShrink: 0,
+                    bgcolor: "primary.main",
+                    opacity: 0.72,
+                    borderRadius: "4px 4px 0 0",
+                  }}
+                />
+              </Box>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                noWrap
+                sx={{
+                  mt: 0.75,
+                  overflow: "visible",
+                  width: "max-content",
+                  justifySelf: index === 0 ? "start" : index === data.length - 1 ? "end" : "center",
+                  visibility:
+                    index === 0 ||
+                    index === data.length - 1 ||
+                    (index % xAxisStep === 0 && data.length - 1 - index >= xAxisStep)
+                      ? "visible"
+                      : "hidden",
+                }}
+              >
                 {point.label}
               </Typography>
             </ButtonBase>

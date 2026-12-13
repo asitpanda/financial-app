@@ -108,7 +108,6 @@ export default function InvestmentsDashboardView({
   isDrillMode,
   onDrillYear,
   onResetDrill,
-  dashboardKpis,
   lifetimePerformance,
   contributionSchedule,
   categoryBreakdown,
@@ -145,6 +144,10 @@ export default function InvestmentsDashboardView({
 }: InvestmentDashboardViewProps) {
   const formatDate = useDateFormatter();
   const [paymentPeriod, setPaymentPeriod] = useState<"current" | "next" | null>(null);
+  const [capitalPeriodLabel, setCapitalPeriodLabel] = useState<string | null>(null);
+  const selectedCapitalPoint = isDrillMode
+    ? timeSeriesData.find((point) => point.label === capitalPeriodLabel)
+    : undefined;
   const focusedSectionRef = useRef<HTMLDivElement | null>(null);
   const [focusedAssetTitle, setFocusedAssetTitle] = useState("All Assets");
   const [focusedAssetDescription, setFocusedAssetDescription] = useState(
@@ -380,12 +383,9 @@ export default function InvestmentsDashboardView({
       >
         <KpiCard
           title="Portfolio Value"
-          value={formatCurrency(
-            dashboardKpis.totalCurrentValue +
-              dashboardKpis.totalCurrentValueFromInsuranceSavings,
-          )}
+          value={lifetimeSummary?.currentValue != null ? formatCurrency(lifetimeSummary.currentValue) : "Unavailable"}
           leadingIcon={<Icon path={mdiLayersTripleOutline} size={1.25} />}
-          info="Current remaining value of open investment and savings-linked insurance holdings with supported valuations. Protection insurance cover and closed holdings are excluded. This is the value still held, not total contributions or cash already received."
+          info="Remaining value of eligible holdings: recorded snapshots take precedence; otherwise contributions and premiums minus actual withdrawals and benefits, floored at zero, give a runtime estimate. Settled holdings have zero remaining value. Estimates are not market or guaranteed surrender values; protection cover is excluded."
         />
         <KpiCard
           title="Total Invested"
@@ -431,7 +431,7 @@ export default function InvestmentsDashboardView({
             "Current remaining value plus actual receipts, minus gross contributions, across open and closed investment and savings-linked insurance holdings. Protection cover is excluded. This is recorded lifetime performance, not a selected-period change.",
             lifetimeHistoryInfo,
             lifetimeSummary?.profitLoss == null && lifetimeSummary?.unresolvedInvestmentIds.length
-              ? `${lifetimeSummary.unresolvedInvestmentIds.length} holding${lifetimeSummary.unresolvedInvestmentIds.length === 1 ? " needs" : "s need"} valuation or closure details before P/L can be reconciled.`
+              ? `${lifetimeSummary.unresolvedInvestmentIds.length} holding${lifetimeSummary.unresolvedInvestmentIds.length === 1 ? " has" : "s have"} unknown lifetime performance because capital history or verified closure details are unavailable. No-snapshot values are funding-based estimates, not market or guaranteed surrender values.`
               : "",
             lifetimeSummary?.returnPercentage == null
               ? "Simple return is unavailable when contributed capital is zero or unknown, or performance cannot be reconciled."
@@ -451,7 +451,7 @@ export default function InvestmentsDashboardView({
       >
         <SectionCard
           title="Portfolio Growth"
-          info="Track cumulative invested amount and current value over time, with the gain or loss spread shaded between them."
+          info="Gross contributions and savings-linked premiums remain included alongside actual receipts. Values use snapshots available by each reporting date; without one, remaining funding is estimated as contributions minus receipts, floored at zero. Protection is excluded. This is open-holdings history, not lifetime performance or guaranteed policy value."
           sx={widgetCardSx}
           empty={portfolioGrowthData.length === 0}
           emptyState={{
@@ -625,7 +625,11 @@ export default function InvestmentsDashboardView({
                   }
                 />
               </ListItem>
-            ) : upcomingContributions.map((item, index) => (
+            ) : upcomingContributions.map((item, index) => {
+              const pendingPaymentCount = contributionSchedule?.pendingPayments?.filter(
+                (payment) => String(payment.investmentId) === String(item.id),
+              ).length ?? 0;
+              return (
               <Fragment key={`${item.id}-contribution-top`}>
                 {index > 0 ? <Divider /> : null}
                 <ListItem
@@ -683,10 +687,9 @@ export default function InvestmentsDashboardView({
                           color={item.dueTone}
                           sx={{ height: 18, fontSize: 11 }}
                         />
-                        {contributionSchedule?.pendingPayments ? (
+                        {pendingPaymentCount > 1 ? (
                           <Typography component="span" variant="caption" color="text.secondary">
-                            {contributionSchedule.pendingPayments.filter((payment) => String(payment.investmentId) === String(item.id)).length} pending payment(s)
-                            {" · "}{formatCurrency(item.activeContributionPlan?.amount ?? 0)} per payment
+                            {pendingPaymentCount} pending payments
                           </Typography>
                         ) : null}
                       </Box>
@@ -722,7 +725,8 @@ export default function InvestmentsDashboardView({
                   </Box>
                 </ListItem>
               </Fragment>
-            ))}
+              );
+            })}
           </List>
           </Box>
         </SectionCard>
@@ -804,7 +808,9 @@ export default function InvestmentsDashboardView({
       >
         <SectionCard
           title="Capital Deployment"
-          info="Gross capital added by fiscal period. History may be partial; opening balances are excluded."
+          info={isDrillMode
+            ? "Recorded contributions and savings-linked premiums by month for the selected fiscal year, with capital addition details. Only open holdings are included; protection premiums and opening balances are excluded. History may be partial."
+            : "Gross capital added by fiscal year, with monthly drill-down. History may be partial; opening balances are excluded."}
           sx={widgetCardSx}
           contentSx={widgetContentSx}
           empty={timeSeriesData.length === 0}
@@ -816,7 +822,7 @@ export default function InvestmentsDashboardView({
         >
           <CapitalDeploymentChart
             data={timeSeriesData}
-            onDrill={onDrillYear}
+            onDrill={isDrillMode ? setCapitalPeriodLabel : onDrillYear}
             onBack={onResetDrill}
             isDrillMode={isDrillMode}
             formatValue={formatCurrency}
@@ -825,17 +831,22 @@ export default function InvestmentsDashboardView({
 
         <SectionCard
           title="Wealth Growth Breakdown"
-          info="A waterfall requires an observed opening value, period funding and receipts, and a reconcilable closing value in the same scope and currency."
+          info="Recorded lifetime capital, remaining value, actual receipts and P/L use the same holdings and currency as the four KPIs. Snapshot values take precedence over runtime funding estimates. This is a current reconciliation, not a historical opening-to-closing waterfall."
           sx={widgetCardSx}
           contentSx={widgetContentSx}
         >
-          <Alert severity="info" variant="outlined">
-            Breakdown unavailable
-          </Alert>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-            An opening-to-current wealth bridge is not yet available from the
-            recorded analytics. Gains will not be inferred from incomplete history.
-          </Typography>
+          {lifetimeSummary ? <Stack spacing={2}>
+            {[
+              { label: "Capital Contributed", value: lifetimeSummary.totalContributed },
+              { label: "Remaining Value", value: lifetimeSummary.currentValue },
+              { label: "Actual Receipts", value: lifetimeSummary.totalReceived },
+              { label: "P/L", value: lifetimeSummary.profitLoss },
+            ].map(({ label, value }) => <Box key={label} sx={{ display: "flex", justifyContent: "space-between", gap: 2 }}>
+              <Typography variant="body2">{label}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>{value == null ? "Unavailable" : formatCurrency(value)}</Typography>
+            </Box>)}
+            <Typography variant="body2" color="text.secondary">History: Partial</Typography>
+          </Stack> : <Alert severity="info" variant="outlined">Breakdown unavailable</Alert>}
         </SectionCard>
 
         {benefitsLoading ? (
@@ -867,6 +878,53 @@ export default function InvestmentsDashboardView({
         )}
       </Box>
       </> : null}
+      <AppDrawer
+        open={capitalPeriodLabel !== null}
+        onClose={() => setCapitalPeriodLabel(null)}
+        title="Capital Added"
+        subtitle={capitalPeriodLabel ?? undefined}
+        footer={
+          <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", gap: 2 }}>
+            <Typography variant="body2">Total capital added</Typography>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              {!analyticsLoading && !analyticsError && selectedCapitalPoint
+                ? formatCurrency(selectedCapitalPoint.invested)
+                : "Unavailable"}
+            </Typography>
+          </Stack>
+        }
+      >
+        {analyticsLoading ? (
+          <Typography color="text.secondary">Loading capital additions...</Typography>
+        ) : analyticsError ? (
+          <Alert severity="error">{analyticsError}</Alert>
+        ) : !selectedCapitalPoint?.capitalAdditions ? (
+          <Alert severity="info">Capital addition details are unavailable for this period.</Alert>
+        ) : selectedCapitalPoint.capitalAdditions.length === 0 ? (
+          <Typography color="text.secondary">No recorded capital additions for this month.</Typography>
+        ) : (
+          <List disablePadding aria-label={`Capital additions for ${capitalPeriodLabel}`}>
+            {selectedCapitalPoint.capitalAdditions.map((addition, index) => (
+              <ListItem
+                key={addition.eventId ?? `${addition.investmentId}-${addition.eventDate}-${index}`}
+                disableGutters
+                divider
+                sx={{ alignItems: "flex-start", gap: 2, py: 1.5, flexWrap: "wrap" }}
+              >
+                <ListItemText
+                  primary={addition.investmentName}
+                  secondary={`${addition.type === "PREMIUM" ? "Premium" : "Contribution"} · ${formatDate(addition.eventDate)}`}
+                  sx={{ minWidth: 0, flexBasis: "55%" }}
+                  slotProps={{ primary: { sx: { fontWeight: 600, overflowWrap: "anywhere" } } }}
+                />
+                <Typography variant="body2" sx={{ fontWeight: 700, ml: "auto", pt: 0.5 }}>
+                  {formatCurrency(addition.amount)}
+                </Typography>
+              </ListItem>
+            ))}
+          </List>
+        )}
+      </AppDrawer>
       <AppDrawer
         open={paymentPeriod !== null}
         onClose={() => setPaymentPeriod(null)}

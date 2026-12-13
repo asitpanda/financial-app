@@ -36,10 +36,23 @@ Avoid 3D, radar, gauges, candlesticks, decorative sparklines and dual axes by de
 - Do not classify investment withdrawals as ordinary income or contributions as consumption expenses. Respect external funding and internal transfers. Do not aggregate currencies without valid conversion.
 - Do not calculate historical cash/wealth, plan completion or projections without adequate supporting data; show unavailable or partial coverage instead.
 
+### Accounting Treatment
+
+| Treatment | Funding and actual receipts | Current wealth | P/L |
+|---|---|---|---|
+| `INVESTMENT` | Include | Include known observed or estimated value | Calculate with sufficient evidence |
+| `INSURANCE_SAVINGS`, valued | Include | Include recorded policy value, including zero | Calculate with sufficient capital/settlement evidence |
+| `INSURANCE_SAVINGS`, no snapshot | Include | Investments-only runtime funding estimate | Calculate with sufficient capital/settlement evidence |
+| `PROTECTION_EXPENSE` | Insurance widget only | Exclude | Exclude |
+
+The Investments workspace uses valid latest snapshots, including zero, for every non-protection holding; without a snapshot, estimate `MAX(0, contributions/premiums - actual withdrawals - actual benefit receipts)`. Settled holdings have zero remaining value. Label estimates explicitly; they are not observed market or guaranteed surrender values. Do not include expected benefits, coverage, retained income in the no-snapshot estimate, or future/unconfirmed activity. This is runtime reporting only: main Dashboard and persisted valuations are unchanged. Missing snapshots MUST NOT remove funding or receipts or by themselves make Investments P/L unknown. Missing capital/settlement evidence still makes combined P/L unknown. Charts MUST preserve genuine nulls as gaps and MUST NOT shade unknown performance as gains or losses. Expected benefits remain outlook data, not actual receipts.
+
 ## Presentation and interaction
 - Use existing theme tokens; no hardcoded new palette. Reserve gain/loss semantics for actual performance, not capital movements. Use signs, labels and accessible contrast in addition to color.
 - Use Indian currency formatting where applicable, consistent rounding and explicit units. Compact labels may use L/Cr; tooltips and grids should provide exact amounts. Label period, scope, valuation basis and projection status.
 - Use zero baselines for bars and filled areas; chronological axes and truthful time spacing. No misleading smoothing. Use accessible labels, keyboard interactions, text alternatives and touch-friendly tooltips.
+- Charts MUST fit their container's available width without forced minimum widths or horizontal scrolling. Follow the Portfolio Growth X-axis pattern: retain the first and last labels and selectively skip intermediate labels according to the available width, without dropping data points. Prevent label overlap and clipping; preserve exact period/value access through accessible tooltips and existing drill-down interactions.
+- Charts MUST use the available card content width and remaining height after headers, controls, legends and axis labels. Avoid fixed plot sizes or excessive padding that leave substantial unused card space. Preserve readable labels and truthful scales across desktop and mobile layouts; do not change shared card heights merely to enlarge a chart.
 - Essential information visible without clicks. Prefer inline category expansion and master-detail historical charts; preserve context and existing drill-down functionality. Use local period selectors, not global date filters on Dashboard or Investments.
 - Use responsive 12-column grid: col-3 KPIs, col-4 compact analytics, col-6 major charts, col-8 complex operational widgets, col-12 detailed grids. Adjust spans to content and viewport; stack on narrow screens. SectionCard's optional `height` defaults to 480px with a fixed header and internal content scrolling; `height="auto"` preserves natural layout. The current rollout uses the default only for Investments workspace widgets. Existing consumers elsewhere explicitly use `auto`, and compact KPIs retain their own sizing. Avoid extending equal heights elsewhere without a workflow requirement, and avoid redundant widgets.
 - Preserve direct contribution/premium actions and grid CRUD; reuse existing forms. No automatic deductions. Show meaningful empty, loading and error states.
@@ -73,5 +86,6 @@ Avoid 3D, radar, gauges, candlesticks, decorative sparklines and dual axes by de
 - [ ] Actual versus planned amounts and currency treatment correct.
 - [ ] Labels, signs, tooltips, keyboard access and contrast verified.
 - [ ] Responsive layout and existing actions/drill-down verified.
+- [ ] Chart fills available card content space; X-axis labels fit without overlap, clipping or horizontal scrolling, with endpoint labels and all data points preserved.
 - [ ] Existing theme, components and services reused; no unnecessary model or dependency changes.
 - [ ] Tests executed only with explicit user authorization and results reported; otherwise disclose that tests were not run. Unresolved data gaps disclosed.

@@ -21,15 +21,18 @@ const getFiscalYearLabel = (label: string) => {
   return `FY ${year}-${String(year + 1).slice(-2)}`;
 };
 
-const createLinePath = (points: Array<{ x: number; y: number }>) => {
+const createLinePath = (points: Array<{ x: number; y: number | null }>) => {
   if (points.length === 0) return "";
 
-  return points.reduce((path, point, index) => {
-    if (index === 0) {
-      return `M ${point.x} ${point.y}`;
+  let connected = false;
+  return points.reduce((path, point) => {
+    if (point.y === null) {
+      connected = false;
+      return path;
     }
-
-    return `${path} L ${point.x} ${point.y}`;
+    const command = connected ? "L" : "M";
+    connected = true;
+    return `${path}${path ? " " : ""}${command} ${point.x} ${point.y}`;
   }, "");
 };
 
@@ -68,13 +71,13 @@ export default function PortfolioGrowthChart({
   const chartHeight = 320;
   const plotWidth = chartWidth - padding.left - padding.right;
   const plotHeight = chartHeight - padding.top - padding.bottom;
-  const minValue = Math.min(0, ...visibleData.map((item) => item.returnToDate));
+  const minValue = Math.min(0, ...visibleData.flatMap((item) => item.returnToDate == null ? [] : [item.returnToDate]));
   const maxValue = Math.max(
     1,
     ...visibleData.flatMap((item) => [
       item.investedToDate,
-      item.currentValueToDate,
-      item.returnToDate,
+      ...(item.currentValueToDate == null ? [] : [item.currentValueToDate]),
+      ...(item.returnToDate == null ? [] : [item.returnToDate]),
     ]),
   );
   const valueRange = maxValue - minValue || 1;
@@ -88,7 +91,7 @@ export default function PortfolioGrowthChart({
     index,
     x: padding.left + (index / Math.max(visibleData.length - 1, 1)) * plotWidth,
     yInvested: yForValue(item.investedToDate),
-    yCurrent: yForValue(item.currentValueToDate),
+    yCurrent: item.currentValueToDate == null ? null : yForValue(item.currentValueToDate),
   }));
 
   const activePoint =
@@ -120,7 +123,7 @@ export default function PortfolioGrowthChart({
       : Math.max(
           padding.top,
           Math.min(
-            Math.min(activePoint.yCurrent, activePoint.yInvested) -
+            Math.min(activePoint.yCurrent ?? activePoint.yInvested, activePoint.yInvested) -
               tooltipHeight -
               14,
             chartHeight - padding.bottom - tooltipHeight - 10,
@@ -130,6 +133,11 @@ export default function PortfolioGrowthChart({
 
   return (
     <Stack spacing={2}>
+      {visibleData.some((item) => item.currentValueToDate == null || item.returnToDate == null) && (
+        <Typography variant="body2" color="text.secondary">
+          Portfolio value or P/L unavailable for some periods.
+        </Typography>
+      )}
       {!isYearlyView && (
         <Box>
           <AppButton variant="text" onClick={() => {
@@ -226,6 +234,7 @@ export default function PortfolioGrowthChart({
 
           {points.slice(0, -1).map((point, index) => {
             const nextPoint = points[index + 1];
+            if (point.yCurrent === null || nextPoint.yCurrent === null || point.returnToDate == null || nextPoint.returnToDate == null) return null;
             return (
               <polygon
                 key={`band-${point.label}`}
@@ -310,17 +319,17 @@ export default function PortfolioGrowthChart({
                 strokeDasharray="4,4"
               />
 
-              <circle cx={activePoint.x} cy={activePoint.yCurrent} r={5} fill={INVESTMENT_CHART_SERIES_COLORS.currentValueHex} />
+              {activePoint.yCurrent !== null && <circle cx={activePoint.x} cy={activePoint.yCurrent} r={5} fill={INVESTMENT_CHART_SERIES_COLORS.currentValueHex} />}
               <circle cx={activePoint.x} cy={activePoint.yInvested} r={5} fill={INVESTMENT_CHART_SERIES_COLORS.investedHex} />
             </>
           ) : null}
 
-          <circle
+          {points[points.length - 1].yCurrent !== null && <circle
             cx={points[points.length - 1].x}
-            cy={points[points.length - 1].yCurrent}
+            cy={points[points.length - 1].yCurrent ?? undefined}
             r={4}
             fill={INVESTMENT_CHART_SERIES_COLORS.currentValueHex}
-          />
+          />}
           <circle
             cx={points[points.length - 1].x}
             cy={points[points.length - 1].yInvested}
@@ -359,7 +368,7 @@ export default function PortfolioGrowthChart({
                 y={tooltipY + 54}
                 style={{ fontSize: 12, fill: CHART_TOOLTIP_COLORS.currentValueHex, fontWeight: 600 }}
               >
-                Current: {formatValue(activePoint.currentValueToDate)}
+                Current: {activePoint.currentValueToDate == null ? "Unavailable" : formatValue(activePoint.currentValueToDate)}
               </text>
               <text
                 x={tooltipX + 12}
@@ -367,12 +376,12 @@ export default function PortfolioGrowthChart({
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                    fill: getProfitLossTooltipHexColor(activePoint.returnToDate, "gain"),
+                    fill: activePoint.returnToDate == null ? CHART_TOOLTIP_COLORS.mutedHex : getProfitLossTooltipHexColor(activePoint.returnToDate, "gain"),
                 }}
               >
-                Return: {activePoint.returnToDate >= 0 ? "+" : ""}
-                {formatValue(activePoint.returnToDate)}
-                {activePoint.investedToDate > 0
+                Return: {activePoint.returnToDate != null && activePoint.returnToDate >= 0 ? "+" : ""}
+                {activePoint.returnToDate == null ? "Unavailable" : formatValue(activePoint.returnToDate)}
+                {activePoint.returnToDate != null && activePoint.investedToDate > 0
                   ? ` (${((activePoint.returnToDate / activePoint.investedToDate) * 100).toFixed(1)}%)`
                   : ""}
               </text>
@@ -386,9 +395,9 @@ export default function PortfolioGrowthChart({
             </g>
           ) : null}
 
-          {!activePoint && <text
+          {!activePoint && points[points.length - 1].yCurrent !== null && <text
             x={points[points.length - 1].x - 12}
-            y={points[points.length - 1].yCurrent - 8}
+            y={(points[points.length - 1].yCurrent ?? 0) - 8}
             textAnchor="end"
             style={{
               fontSize: 11,

@@ -42,16 +42,18 @@ export default function Sidebar({ onNavigate, children, activeRoute }: SidebarPr
           flexShrink: 0,
           transition: "width 0.2s",
         }}
-        PaperProps={{
-          sx: {
-            width: drawerWidth,
-            transition: "width 0.2s",
-            boxSizing: "border-box",
-            bgcolor: "background.paper",
-            borderColor: "divider",
-            overflowX: "hidden",
-            display: "flex",
-            flexDirection: "column",
+        slotProps={{
+          paper: {
+            sx: {
+              width: drawerWidth,
+              transition: "width 0.2s",
+              boxSizing: "border-box",
+              bgcolor: "background.paper",
+              borderColor: "divider",
+              overflowX: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            },
           },
         }}
       >

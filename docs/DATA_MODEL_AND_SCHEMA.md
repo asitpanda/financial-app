@@ -40,12 +40,14 @@ Current core models:
 - Goal is optionally linked from transactions.
 - FinancialAccount can be source/destination for transactions and is the optional primary account on an investment (`investment.accountId`); it does not directly fund investment events or contribution plans.
 - `AppMetaConfigRef` is a self-referencing, shared reference table (`module`/`configType`/`parentId`) that is the source of truth for investment `assetType`/`assetCategory` classification; `investment.assetTypeMetaId`/`assetCategoryMetaId` are required FKs into it.
+- The `EQUITY` asset type displays as **Market**. Its code, reference ID, child categories and accounting treatment remain unchanged. For existing databases, apply [rename_equity_asset_type_label.sql](../server/prisma/sql/rename_equity_asset_type_label.sql); fresh SQL seeds and mock metadata use the new label. This does not rename user-owned taxonomy nodes or Private Equity.
 - Investment can reference primary account, required asset type/category meta refs, and optional taxonomy, and owns events, plans, snapshots and benefits.
 - `Investment.closingBenefitId` is a nullable unique FK to `InvestmentBenefit.id`, separate from the benefit's owning `investmentId`. It identifies final settlement evidence and uses restricted deletion.
 - Asset taxonomy is hierarchical (`parentId` self-reference), tenant-scoped by user, and remains an optional organizational bucket; it can carry optional `defaultAssetTypeMetaId`/`defaultAssetCategoryMetaId` hints into `AppMetaConfigRef` but is never the authoritative source of asset classification.
 - Transaction and investment event have a one-way optional link: `investment_event.linkedTransactionId` (unique) references `transaction.id`; there is no reverse FK on transaction.
 - Investment events support recurring orchestration fields (`recurringPlanId`, `dueDate`, `status`, `eventSource`, `sequenceNumber`).
 - Investment contribution plans support recurring history mode and scheduler metadata (`historicalImportMode`, `lastGeneratedDueDate`); supported modes are `OPENING_BALANCE` and `TRACK_FROM_TODAY`.
+- Schedule reporting uses the stored `nextDueDate` (or reporting start when absent), retaining shifted due dates and prior unpaid occurrences from that cursor as arrears. It does not reconstruct older obligations using current plan amounts or treat unlinked legacy contributions as missing amounts. Full historical reconstruction requires reliable historical schedule and settlement evidence; no schema or live-data correction is introduced.
 
 ## Referential Integrity
 

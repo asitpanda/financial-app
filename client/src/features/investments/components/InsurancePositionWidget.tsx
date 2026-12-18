@@ -10,6 +10,7 @@ import {
   Stack,
   Tooltip,
   Typography,
+  useTheme,
 } from "@mui/material";
 import Icon from "@mdi/react";
 import {
@@ -25,7 +26,7 @@ import {
 import AppButton from "../../../components/common/AppButton";
 import { SectionCard } from "../../../components/common";
 import { useDateFormatter } from "../../../utils/date";
-import { CHART_TOOLTIP_COLORS } from "../../../colors";
+import { CHART_TOOLTIP_COLORS, getStableSeriesColorMap } from "../../../colors";
 import {
   getInsurancePositionData,
   type InsurancePositionRow,
@@ -73,6 +74,7 @@ export default function InsurancePositionWidget({
   sx,
   contentSx,
 }: InsurancePositionWidgetProps) {
+  const theme = useTheme();
   const formatInvestmentDate = useDateFormatter("Not set");
   const [activeFilter, setActiveFilter] = useState<InsuranceFilterTab>("all");
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -80,6 +82,11 @@ export default function InsurancePositionWidget({
   const { summary, categoryRows, policyRows } = useMemo(() => {
     return getInsurancePositionData(investments, taxonomyNodes);
   }, [investments, taxonomyNodes]);
+  const coverageColors = getStableSeriesColorMap(
+    summary.coverageSegments.map((segment) => segment.key),
+    "investments-insurance-coverage",
+    theme.palette.mode,
+  );
 
   // Filter policies based on active tab
   const filteredPolicyRows = useMemo(() => {
@@ -347,8 +354,14 @@ export default function InsurancePositionWidget({
               {summary.coverageSegments.map((seg) => (
                 <Tooltip
                   key={seg.key}
-                  title={`${seg.label}: ${formatCurrency(seg.coverAmount)} (${seg.percentage.toFixed(1)}%)`}
+                  title={<Box>
+                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: CHART_TOOLTIP_COLORS.titleHex }}>{seg.label}</Typography>
+                    <Typography sx={{ fontSize: 12, fontWeight: 600, color: CHART_TOOLTIP_COLORS.neutralHex }}>{formatCurrency(seg.coverAmount)} ({seg.percentage.toFixed(1)}%)</Typography>
+                    <Typography sx={{ fontSize: 12, color: CHART_TOOLTIP_COLORS.mutedHex }}>Insurance cover, not investment wealth</Typography>
+                  </Box>}
                   arrow
+                  enterTouchDelay={0}
+                  describeChild
                   slotProps={{
                     tooltip: {
                       sx: {
@@ -357,6 +370,9 @@ export default function InsurancePositionWidget({
                         border: `1px solid ${CHART_TOOLTIP_COLORS.borderHex}`,
                         fontSize: 12,
                         fontWeight: 600,
+                        p: 1.5,
+                        maxWidth: "min(320px, calc(100vw - 32px))",
+                        overflowWrap: "anywhere",
                       },
                     },
                     arrow: {
@@ -367,9 +383,12 @@ export default function InsurancePositionWidget({
                   }}
                 >
                   <Box
+                    tabIndex={0}
+                    role="img"
+                    aria-label={`${seg.label}: ${formatCurrency(seg.coverAmount)} (${seg.percentage.toFixed(1)}%)`}
                     sx={{
                       width: `${seg.percentage}%`,
-                      backgroundColor: seg.color,
+                      backgroundColor: coverageColors.get(seg.key),
                       transition: "width 0.3s ease",
                       cursor: "pointer",
                       "&:hover": { opacity: 0.85 },
@@ -388,7 +407,7 @@ export default function InsurancePositionWidget({
                       width: 8,
                       height: 8,
                       borderRadius: "50%",
-                      backgroundColor: seg.color,
+                      backgroundColor: coverageColors.get(seg.key),
                     }}
                   />
                   <Typography variant="caption" sx={{ fontWeight: 600, fontSize: "11px" }}>

@@ -1683,10 +1683,11 @@ export class InvestmentsService {
       if (skippedOccurrences.has(key) && !payment) continue;
 
       const remaining = Math.max(occurrence.amount - (payment?.amount ?? 0), 0);
+      const missingAmount = payment?.missingAmount ?? false;
       if (occurrence.dueDate >= this.toDateOnlyString(nextMonthStart)) {
-        hasMissingNextMonthAmount ||= payment?.missingAmount ?? false;
+        hasMissingNextMonthAmount ||= missingAmount;
         nextMonthCashNeeded += remaining;
-        if (remaining > 0 && !payment?.missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
+        if (remaining > 0 && !missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
           nextMonthPayments.push({
             investmentId: occurrence.investmentId,
             planId: occurrence.planId,
@@ -1696,17 +1697,17 @@ export class InvestmentsService {
         }
       } else {
         if (occurrence.investmentId != null && occurrence.planId != null &&
-          (occurrence.dueDate >= this.toDateOnlyString(window.startDate) || remaining > 0 || payment?.missingAmount)) {
+          (occurrence.dueDate >= this.toDateOnlyString(window.startDate) || remaining > 0 || missingAmount)) {
           currentPayments.push({
             investmentId: occurrence.investmentId,
             planId: occurrence.planId,
             dueDate: occurrence.dueDate,
             amount: occurrence.amount,
-            paidAmount: payment?.missingAmount ? null : payment?.amount ?? 0,
-            remainingAmount: payment?.missingAmount ? null : remaining,
+            paidAmount: missingAmount ? null : payment?.amount ?? 0,
+            remainingAmount: missingAmount ? null : remaining,
           });
         }
-        if (remaining > 0 && !payment?.missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
+        if (remaining > 0 && !missingAmount && occurrence.investmentId != null && occurrence.planId != null) {
           pendingPayments.push({
             investmentId: occurrence.investmentId,
             planId: occurrence.planId,
@@ -1714,7 +1715,7 @@ export class InvestmentsService {
             amount: remaining,
           });
         }
-        hasMissingConfirmedAmount ||= payment?.missingAmount ?? false;
+        hasMissingConfirmedAmount ||= missingAmount;
         if (occurrence.dueDate < this.toDateOnlyString(window.startDate)) {
           arrears += remaining;
         } else {

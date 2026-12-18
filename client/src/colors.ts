@@ -163,6 +163,11 @@ export const INVESTMENT_CHART_SERIES_COLORS = {
   investedAltHex: "#3b82f6",
 } as const;
 
+export const getInvestmentChartSeriesColors = (mode: "light" | "dark") =>
+  mode === "dark"
+    ? { currentValueHex: "#5eead4", investedHex: "#fbbf24", investedAltHex: "#60a5fa" }
+    : INVESTMENT_CHART_SERIES_COLORS;
+
 export const CHART_TOOLTIP_COLORS = {
   backgroundHex: "#0b1220",
   borderHex: "#64748b",
@@ -238,7 +243,13 @@ export const getProfitLossMuiColor = (
 export const getProfitLossHexColor = (
   value: number,
   zeroMode: ZeroColorMode = "neutral",
+  mode: "light" | "dark" = "light",
 ) => {
+  if (mode === "dark") {
+    if (value > 0 || (value === 0 && zeroMode === "gain")) return themeColors.dark.success;
+    if (value < 0 || (value === 0 && zeroMode === "loss")) return themeColors.dark.error;
+    return themeColors.dark.textPrimary;
+  }
   if (value > 0) return PROFIT_LOSS_COLORS.gainHex;
   if (value < 0) return PROFIT_LOSS_COLORS.lossHex;
 
@@ -307,6 +318,7 @@ const hashString = (value: string) => {
 export const getStableSeriesColor = (
   seriesKey: string,
   namespace = "global",
+  mode: "light" | "dark" = "light",
 ): string => {
   const stableKey = `${namespace}:${seriesKey}`;
 
@@ -315,31 +327,17 @@ export const getStableSeriesColor = (
 
   const hue = Math.round((hash * GOLDEN_ANGLE) % 360);
   const saturation = 62 + (hash % 16); // 62-77
-  const lightness = 42 + ((hash >>> 5) % 14); // 42-55
+  const lightness = (mode === "dark" ? 62 : 42) + ((hash >>> 5) % 14);
   return `hsl(${hue} ${saturation}% ${lightness}%)`;
 };
 
 export const getStableSeriesColorMap = (
   seriesKeys: string[],
   namespace = "global",
+  mode: "light" | "dark" = "light",
 ) => {
   const uniqueKeys = [...new Set(seriesKeys)];
-  const namespaceHash = hashString(namespace);
-  const baseHue = Math.round((namespaceHash * GOLDEN_ANGLE) % 360);
-
-  const ordered = [...uniqueKeys].sort((left, right) => {
-    const leftHash = hashString(`${namespace}:${left}`);
-    const rightHash = hashString(`${namespace}:${right}`);
-    return leftHash - rightHash;
-  });
-
   return new Map(
-    ordered.map((key, index) => {
-      const keyHash = hashString(`${namespace}:${key}`);
-      const hue = Math.round((baseHue + index * GOLDEN_ANGLE) % 360);
-      const saturation = 64 + (keyHash % 14); // 64-77
-      const lightness = 43 + ((keyHash >>> 5) % 12); // 43-54
-      return [key, `hsl(${hue} ${saturation}% ${lightness}%)`];
-    }),
+    uniqueKeys.map((key) => [key, getStableSeriesColor(key, namespace, mode)]),
   );
 };

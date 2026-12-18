@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Box, MenuItem, Select, Stack } from "@mui/material";
 import type { GridColDef, GridSortModel } from "@mui/x-data-grid";
+import EmptyState from "../../../components/common/EmptyState";
 import {
   DataTable,
   FilterBar,
@@ -107,7 +108,21 @@ export default function InvestmentsAssetsView({
         </Box>
       ) : null}
 
-      <FilterBar onReset={onResetFilters}>
+      <SectionCard
+        title={title}
+        info={subtitle}
+        action={action}
+        contentSx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 1.5,
+          overflow: "hidden",
+          scrollbarGutter: "auto",
+          minWidth: 0,
+        }}
+      >
+      <Box sx={{ flexShrink: 0 }}>
+      <FilterBar onReset={onResetFilters} embedded>
         <SearchBar
           value={search}
           onChange={onSearchChange}
@@ -150,13 +165,10 @@ export default function InvestmentsAssetsView({
           ))}
         </Select>
       </FilterBar>
-
-      <SectionCard
-        title={title}
-        info={subtitle}
-        action={action}
-        empty={filteredInvestments.length === 0}
-        emptyState={
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        {filteredInvestments.length === 0 ? (
+          <EmptyState {...(
           isFirstInvestmentSetup
             ? {
                 title: "No investments added yet",
@@ -172,11 +184,12 @@ export default function InvestmentsAssetsView({
                 actionLabel: "Add Investment",
                 onAction: onCreateInvestment,
               }
-        }
-      >
+          )} />
+        ) : (
         <DataTable
           rows={filteredInvestments}
           columns={columns}
+          containerSx={{ height: "100%" }}
           autoHeight={false}
           pagination
           paginationMode="server"
@@ -187,9 +200,19 @@ export default function InvestmentsAssetsView({
           onSortModelChange={onSortModelChange}
           paginationModel={{ page: pagination.page - 1, pageSize: pagination.limit }}
           onPaginationModelChange={({ page, pageSize }) => onPageChange(page + 1, pageSize)}
-          sx={{ "& .MuiDataGrid-row": { minHeight: 64 } }}
+          sx={{
+            "& .MuiDataGrid-row": { minHeight: 64 },
+            "& .MuiDataGrid-cell": {
+              display: "flex",
+              alignItems: "center",
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+            },
+          }}
           getRowHeight={() => "auto"}
         />
+        )}
+      </Box>
       </SectionCard>
     </Stack>
   );

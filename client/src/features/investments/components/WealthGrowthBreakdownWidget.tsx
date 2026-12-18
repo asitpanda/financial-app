@@ -1,6 +1,6 @@
 import { Alert, Box, Divider, Stack, Tooltip, Typography, useTheme } from "@mui/material";
 import { SectionCard } from "../../../components/common";
-import { getProfitLossHexColor } from "../../../colors";
+import { CHART_TOOLTIP_COLORS, getInvestmentChartSeriesColors, getProfitLossHexColor, getProfitLossTooltipHexColor, getStableSeriesColorMap } from "../../../colors";
 import { useDateFormatter } from "../../../utils/date";
 import { useCurrencyFormatter } from "../../../utils/currency";
 import type { InvestmentWealthGrowthBreakdown } from "../types/investment.types";
@@ -19,14 +19,20 @@ export default function WealthGrowthBreakdownWidget({ periods = [], formatCurren
     ? "Unavailable" : `${signed && value > 0 ? "+" : ""}${formatCurrency(value)}`;
   const chartAmount = (value: number, signed = false) => `${signed && value > 0 ? "+" : ""}${formatCompactCurrency(value, period?.currency, { notation: "compact", maximumFractionDigits: 1 })}`;
   const performanceColor = (value: number | null) => value == null || value === 0
-    ? theme.palette.text.secondary : getProfitLossHexColor(value);
+    ? theme.palette.text.secondary : getProfitLossHexColor(value, "neutral", theme.palette.mode);
+  const seriesColors = getInvestmentChartSeriesColors(theme.palette.mode);
+  const categoryColors = getStableSeriesColorMap(
+    ["opening-wealth", "newly-onboarded-wealth", "withdrawals-receipts"],
+    "wealth-growth-breakdown",
+    theme.palette.mode,
+  );
   const components = period ? [
-    { label: "Opening", name: "Opening Wealth", value: period.openingWealth, total: true },
-    ...(period.newlyOnboardedWealth !== 0 ? [{ label: "Onboarded", name: "Newly Onboarded Wealth", value: period.newlyOnboardedWealth, total: false }] : []),
-    { label: "Funding", name: "Additional Contributions", value: period.contributions, total: false },
-    { label: "Receipts", name: "Withdrawals & Receipts", value: period.receipts == null ? null : -period.receipts, total: false },
-    { label: "P/L", name: "Investment P/L", value: period.periodProfitLoss, total: false },
-    { label: "Current", name: "Current Wealth", value: period.currentWealth, total: true },
+    { label: "Opening", name: "Opening Wealth", value: period.openingWealth, total: true, color: categoryColors.get("opening-wealth") },
+    ...(period.newlyOnboardedWealth !== 0 ? [{ label: "Onboarded", name: "Newly Onboarded Wealth", value: period.newlyOnboardedWealth, total: false, color: categoryColors.get("newly-onboarded-wealth") }] : []),
+    { label: "Funding", name: "Additional Contributions", value: period.contributions, total: false, color: seriesColors.investedHex },
+    { label: "Receipts", name: "Withdrawals & Receipts", value: period.receipts == null ? null : -period.receipts, total: false, color: categoryColors.get("withdrawals-receipts") },
+    { label: "P/L", name: "Investment P/L", value: period.periodProfitLoss, total: false, color: performanceColor(period.periodProfitLoss) },
+    { label: "Current", name: "Current Wealth", value: period.currentWealth, total: true, color: seriesColors.currentValueHex },
   ] : [];
   const complete = components.length > 0 && components.every((component) => component.value != null);
   let runningValue = 0;
@@ -67,7 +73,7 @@ export default function WealthGrowthBreakdownWidget({ periods = [], formatCurren
               { label: "Wealth growth", value: period.wealthGrowth },
             ].map((item) => <Box key={item.label} sx={{ minWidth: 0 }}>
               <Typography variant="caption" color="text.secondary">{item.label}</Typography>
-              <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere", color: item.label === "Wealth growth" ? performanceColor(item.value) : "text.primary" }}>
+              <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere", color: "text.primary" }}>
                 {amount(item.value, item.label === "Wealth growth")}
                 {item.label === "Wealth growth" && <Typography component="span" variant="caption" sx={{ color: "inherit", fontWeight: 700, ml: 0.5, whiteSpace: "nowrap" }}>
                   {" "}
@@ -91,11 +97,18 @@ export default function WealthGrowthBreakdownWidget({ periods = [], formatCurren
               {bars.map((bar, index) => {
                 const horizontal = left + index * step + (step - barWidth) / 2;
                 const top = Math.min(yPosition(bar.start), yPosition(bar.end));
-                const color = bar.name === "Investment P/L" ? performanceColor(bar.value) : theme.palette.text.secondary;
-                return <Tooltip key={bar.name} title={`${bar.name}: ${amount(bar.value, !bar.total)}`} enterTouchDelay={0}>
+                const context = `${period.estimated ? "Estimated endpoints and dependent P/L. " : ""}Partial recorded history.${period.unavailableReasons.length ? ` ${period.unavailableReasons.join(" ")}` : ""}`;
+                return <Tooltip key={bar.name} title={<Box>
+                  <Typography sx={{ fontSize: 14, fontWeight: 700, color: CHART_TOOLTIP_COLORS.titleHex }}>{bar.name}</Typography>
+                  <Typography sx={{ fontSize: 12, fontWeight: 600, color: bar.name === "Investment P/L" && bar.value != null ? getProfitLossTooltipHexColor(bar.value) : CHART_TOOLTIP_COLORS.neutralHex }}>{amount(bar.value, !bar.total)}</Typography>
+                  <Typography sx={{ fontSize: 12, color: CHART_TOOLTIP_COLORS.mutedHex }}>{context}</Typography>
+                </Box>} enterTouchDelay={0} describeChild slotProps={{
+                  tooltip: { sx: { bgcolor: CHART_TOOLTIP_COLORS.backgroundHex, color: CHART_TOOLTIP_COLORS.labelHex, border: `1px solid ${CHART_TOOLTIP_COLORS.borderHex}`, borderRadius: 1, p: 1.5, maxWidth: "min(320px, calc(100vw - 32px))", overflowWrap: "anywhere" } },
+                  popper: { modifiers: [{ name: "preventOverflow", options: { padding: 16 } }] },
+                }}>
                   <g tabIndex={0} role="group" aria-label={`${bar.name}: ${amount(bar.value, !bar.total)}`}>
                   <title>{bar.name}: {amount(bar.value, !bar.total)}</title>
-                  <rect x={horizontal} y={top} width={barWidth} height={Math.max(1, Math.abs(yPosition(bar.start) - yPosition(bar.end)))} rx={2} fill={color} opacity={bar.total || bar.name === "Investment P/L" ? 1 : 0.65} />
+                  <rect x={horizontal} y={top} width={barWidth} height={Math.max(1, Math.abs(yPosition(bar.start) - yPosition(bar.end)))} rx={2} fill={bar.color} />
                   {index < bars.length - 1 && <line x1={horizontal + barWidth} x2={horizontal + step} y1={yPosition(bar.end)} y2={yPosition(bar.end)} stroke={theme.palette.text.disabled} strokeDasharray="4 3" />}
                   <text x={horizontal + barWidth / 2} y={Math.max(18, top - 7)} textAnchor="middle" fill={bar.name === "Investment P/L" ? performanceColor(bar.value) : theme.palette.text.primary} fontSize={18}>{chartAmount(bar.value ?? 0, !bar.total)}</text>
                   <text x={horizontal + barWidth / 2} y={216} textAnchor="middle" fill={theme.palette.text.primary} fontSize={bars.length > 5 ? 16 : 18}>{bar.label}</text>
@@ -118,7 +131,7 @@ export default function WealthGrowthBreakdownWidget({ periods = [], formatCurren
           </Box>)}
           {period.fundingPercentage != null && period.gainPercentage != null && <Box>
             <Box role="img" aria-label={`${period.fundingPercentage.toFixed(1)}% net funding, ${period.gainPercentage.toFixed(1)}% investment gains`} sx={{ display: "flex", height: 10, overflow: "hidden", borderRadius: 0.5 }}>
-              <Box sx={{ width: `${period.fundingPercentage}%`, bgcolor: "text.secondary" }} />
+              <Box sx={{ width: `${period.fundingPercentage}%`, bgcolor: seriesColors.investedHex }} />
               <Box sx={{ width: `${period.gainPercentage}%`, bgcolor: performanceColor(period.periodProfitLoss) }} />
             </Box>
             <Typography variant="caption" color="text.secondary">{period.fundingPercentage.toFixed(1)}% Funding / {period.gainPercentage.toFixed(1)}% Gains</Typography>

@@ -1,12 +1,12 @@
 import { Box, Stack, Typography, useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AppButton from "../../../components/common/AppButton";
 import type { InvestmentPortfolioGrowthPoint } from "../investments.selectors";
 import {
   CHART_TOOLTIP_COLORS,
-  INVESTMENT_CHART_SERIES_COLORS,
+  getInvestmentChartSeriesColors,
   getProfitLossTooltipHexColor,
 } from "../../../colors";
 
@@ -52,8 +52,8 @@ const createAreaPath = (points: Array<{ x: number; y: number | null }>, baseline
   ).join(" ");
 };
 
-const getXAxisStep = (pointCount: number) => {
-  return Math.max(1, Math.ceil((pointCount - 1) / 5));
+const getXAxisStep = (pointCount: number, plotWidth: number) => {
+  return Math.max(1, Math.ceil((pointCount - 1) / Math.max(1, Math.floor(plotWidth / 100))));
 };
 
 export default function PortfolioGrowthChart({
@@ -61,8 +61,22 @@ export default function PortfolioGrowthChart({
   formatValue,
 }: PortfolioGrowthChartProps) {
   const theme = useTheme();
+  const INVESTMENT_CHART_SERIES_COLORS = getInvestmentChartSeriesColors(theme.palette.mode);
   const [selectedYear, setSelectedYear] = useState("all");
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [chartSize, setChartSize] = useState({ width: 1000, height: 320 });
+
+  useEffect(() => {
+    const element = plotRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setChartSize({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [data.length === 0]);
 
   const yearlyPoints = new Map<string, InvestmentPortfolioGrowthPoint>();
   data.forEach((item) => {
@@ -83,8 +97,8 @@ export default function PortfolioGrowthChart({
   }
 
   const padding = { top: 20, right: 20, bottom: 52, left: 80 };
-  const chartWidth = 1000;
-  const chartHeight = 320;
+  const chartWidth = chartSize.width;
+  const chartHeight = chartSize.height;
   const plotWidth = chartWidth - padding.left - padding.right;
   const plotHeight = chartHeight - padding.top - padding.bottom;
   const minValue = Math.min(0, ...visibleData.flatMap((item) => item.returnToDate == null ? [] : [item.returnToDate]));
@@ -100,7 +114,7 @@ export default function PortfolioGrowthChart({
   const yForValue = (value: number) =>
     padding.top + ((maxValue - value) / valueRange) * plotHeight;
   const baselineY = yForValue(0);
-  const xAxisStep = getXAxisStep(visibleData.length);
+  const xAxisStep = getXAxisStep(visibleData.length, plotWidth);
 
   const points = visibleData.map((item, index) => ({
     ...item,
@@ -124,13 +138,13 @@ export default function PortfolioGrowthChart({
     points.map((point) => ({ x: point.x, y: point.yInvested })),
   );
 
-  const tooltipWidth = 240;
+  const tooltipWidth = Math.min(240, chartWidth - 16);
   const tooltipHeight = 98;
   const tooltipX = activePoint
     ? activePoint.x > chartWidth - padding.right - tooltipWidth - 12
       ? chartWidth - padding.right - tooltipWidth
       : Math.max(
-          padding.left,
+          8,
           Math.min(
             activePoint.x - tooltipWidth / 2,
             chartWidth - padding.right - tooltipWidth,
@@ -152,9 +166,9 @@ export default function PortfolioGrowthChart({
     : 0;
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
       {!isYearlyView && (
-        <Box>
+        <Box sx={{ flexShrink: 0 }}>
           <AppButton variant="text" onClick={() => {
             setSelectedYear("all");
             setHoveredIndex(null);
@@ -165,8 +179,12 @@ export default function PortfolioGrowthChart({
       )}
 
       <Box
+        ref={plotRef}
         sx={{
-          p: 2,
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          position: "relative",
           bgcolor: "background.paper",
           borderRadius: 1,
           border: "1px solid",
@@ -177,7 +195,7 @@ export default function PortfolioGrowthChart({
         <svg
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           preserveAspectRatio="xMidYMid meet"
-          style={{ display: "block", width: "100%", height: "auto" }}
+          style={{ display: "block", position: "absolute", inset: 0, width: "100%", height: "100%" }}
         >
           <rect
             x={padding.left}
@@ -353,7 +371,6 @@ export default function PortfolioGrowthChart({
                 rx="8"
                 fill={CHART_TOOLTIP_COLORS.backgroundHex}
                 stroke={CHART_TOOLTIP_COLORS.borderHex}
-                opacity="0.98"
               />
               <text
                 x={tooltipX + 12}
@@ -428,7 +445,7 @@ export default function PortfolioGrowthChart({
         </svg>
       </Box>
 
-      <Box sx={{ display: "flex", justifyContent: "center", gap: 3, flexWrap: "wrap" }}>
+      <Box sx={{ display: "flex", justifyContent: "center", gap: 3, flexWrap: "wrap", flexShrink: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <Box
             sx={{

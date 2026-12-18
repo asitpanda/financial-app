@@ -648,6 +648,31 @@ describe('InvestmentsService', () => {
         .toBe(result.widgets.contributionSchedule.nextMonthCashNeeded);
     });
 
+    it('does not invalidate current schedule totals for a legacy payment without occurrence links', async () => {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit',
+      }).formatToParts(new Date());
+      const dueDate = `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-01`;
+      repository.findAllForPortfolio.mockResolvedValue([{ ...createInput(), id: 12, status: 'active' }]);
+      contributionPlansService.findScheduledOccurrencesByInvestmentIds.mockResolvedValue([
+        { investmentId: 12, planId: 7, dueDate, amount: 100 },
+      ]);
+      analyticsEngine.loadFacts.mockResolvedValue({
+        events: [{ investmentId: 12, recurringPlanId: null, dueDate: null,
+          eventType: InvestmentEventType.CONTRIBUTION, eventSource: 'MANUAL',
+          eventDate: new Date(), status: 'CONFIRMED', amount: 100 }],
+        snapshots: [],
+      });
+
+      await expect(service.getDashboardAnalytics(42)).resolves.toMatchObject({
+        widgets: { contributionSchedule: {
+          scheduled: 100, paid: 0, arrears: 0, cashNeeded: 100, quality: 'complete',
+          pendingPayments: [{ investmentId: 12, planId: 7, dueDate, amount: 100 }],
+          currentPayments: [{ dueDate, paidAmount: 0, remainingAmount: 100 }],
+        } },
+      });
+    });
+
     it('retains a fully paid next-month planned contribution independently from cash needed', async () => {
       const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
       const year = Number(parts.find((part) => part.type === 'year')?.value);

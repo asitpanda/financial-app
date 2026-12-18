@@ -285,7 +285,8 @@ export const getInvestmentCategoryLabel = (categoryKey, taxonomyNodes: Investmen
   return getInvestmentCategoryOptions(taxonomyNodes).find((option) => option.value === categoryKey)?.label || formatCodeLabel(categoryKey) || 'Other';
 };
 
-export const getInvestmentTypeLabel = (assetType) => formatCodeLabel(assetType) || 'Other';
+export const getInvestmentTypeLabel = (assetType) =>
+  normalizeKey(assetType) === 'equity' ? 'Market' : formatCodeLabel(assetType) || 'Other';
 
 export const buildAssetTypeLabelMap = (assetTypeConfigs: InvestmentAssetTypeConfig[] = []) =>
   assetTypeConfigs.reduce<Record<string, string>>((acc, item) => {

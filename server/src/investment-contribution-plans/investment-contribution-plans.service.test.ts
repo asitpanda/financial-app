@@ -8,7 +8,7 @@ import { InvestmentEventType } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InvestmentContributionPlanRecord } from './investment-contribution-plan.types';
 import { InvestmentContributionPlansService } from './investment-contribution-plans.service';
-import type { RecurringScheduleCalculator } from './recurring-schedule-calculator.service';
+import { RecurringScheduleCalculator } from './recurring-schedule-calculator.service';
 import type { ContributionPlanRepository } from './repositories/contribution-plan.repository';
 import type { InvestmentRepository } from '../investments/repositories/investment.repository';
 
@@ -106,19 +106,67 @@ describe('InvestmentContributionPlansService', () => {
   });
 
   describe('findScheduledOccurrencesByInvestmentIds', () => {
-    it('starts at the next unpaid date rather than recreating settled dates in the reporting month', async () => {
+    it.each([
+      ['2026-12-17', ['2026-12-17', '2027-01-15']],
+      ['2026-11-17', ['2026-11-17', '2026-12-15', '2027-01-15']],
+      ['2026-12-15', ['2026-12-15', '2027-01-15']],
+      ['2027-01-05', ['2027-01-05']],
+    ])('retains the unpaid due %s and later anchored dates without duplicates', async (nextDueDate, expectedDates) => {
+      const calculator = new RecurringScheduleCalculator();
+      scheduleCalculator.calculateDueDates.mockImplementation(calculator.calculateDueDates.bind(calculator));
+      repository.findAllByInvestmentIds.mockResolvedValue([
+        plan({
+          anchorDate: new Date('2026-08-15T00:00:00.000Z'),
+          createdAt: new Date('2026-11-01T00:00:00.000Z'),
+          nextDueDate: new Date(`${nextDueDate}T00:00:00.000Z`),
+          amount: 43878,
+          autoCreateEvent: false,
+        }),
+      ]);
+
+      await expect(service.findScheduledOccurrencesByInvestmentIds(
+        [11], new Date('2026-12-01T00:00:00.000Z'), new Date('2027-01-31T00:00:00.000Z'),
+      )).resolves.toEqual(expectedDates.map((dueDate) => ({
+        investmentId: 11, planId: 7, dueDate, amount: 43878,
+      })));
+    });
+
+    it.each([
+      { nextDueDate: '2027-02-17', endDate: null, expectedDates: [] },
+      { nextDueDate: '2026-12-17', endDate: '2026-12-16', expectedDates: [] },
+    ])('excludes an adjusted due outside the cutoff or plan end: %j', async ({ nextDueDate, endDate, expectedDates }) => {
+      const calculator = new RecurringScheduleCalculator();
+      scheduleCalculator.calculateDueDates.mockImplementation(calculator.calculateDueDates.bind(calculator));
+      repository.findAllByInvestmentIds.mockResolvedValue([
+        plan({
+          anchorDate: new Date('2026-08-15T00:00:00.000Z'),
+          createdAt: new Date('2026-12-01T00:00:00.000Z'),
+          nextDueDate: new Date(`${nextDueDate}T00:00:00.000Z`),
+          endDate: endDate ? new Date(`${endDate}T00:00:00.000Z`) : null,
+        }),
+      ]);
+
+      await expect(service.findScheduledOccurrencesByInvestmentIds(
+        [11], new Date('2026-12-01T00:00:00.000Z'), new Date('2027-01-31T00:00:00.000Z'),
+      )).resolves.toEqual(expectedDates.map((dueDate) => ({
+        investmentId: 11, planId: 7, dueDate, amount: 100,
+      })));
+    });
+
+    it('retains the next unpaid due without reconstructing historical obligations at the current amount', async () => {
       const startDate = new Date('2026-12-01T00:00:00.000Z');
       const cutoffDate = new Date('2027-01-31T00:00:00.000Z');
-      const nextDueDate = new Date('2027-01-15T00:00:00.000Z');
-      repository.findAllByInvestmentIds.mockResolvedValue([plan({ nextDueDate })]);
-      scheduleCalculator.calculateDueDates.mockReturnValue([nextDueDate]);
+      const calculator = new RecurringScheduleCalculator();
+      scheduleCalculator.calculateDueDates.mockImplementation(calculator.calculateDueDates.bind(calculator));
+      repository.findAllByInvestmentIds.mockResolvedValue([plan({
+        anchorDate: new Date('2025-06-03T00:00:00.000Z'),
+        createdAt: new Date('2026-08-14T15:29:55.686Z'),
+        nextDueDate: new Date('2027-01-05T00:00:00.000Z'),
+      })]);
 
       await expect(service.findScheduledOccurrencesByInvestmentIds([11], startDate, cutoffDate))
-        .resolves.toEqual([{ investmentId: 11, planId: 7, dueDate: '2027-01-15', amount: 100 }]);
-      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledWith(expect.objectContaining({
-        startDate: nextDueDate,
-        cutoffDate,
-      }));
+        .resolves.toEqual(['2027-01-05']
+          .map((dueDate) => ({ investmentId: 11, planId: 7, dueDate, amount: 100 })));
     });
 
     it('retains earlier unpaid dates for arrears and excludes paused plans', async () => {
@@ -133,7 +181,40 @@ describe('InvestmentContributionPlansService', () => {
         [11], new Date('2026-12-01T00:00:00.000Z'), new Date('2027-01-31T00:00:00.000Z'),
       )).resolves.toEqual([{ investmentId: 11, planId: 7, dueDate: '2026-11-15', amount: 100 }]);
       expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledTimes(1);
-      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledWith(expect.objectContaining({ startDate: nextDueDate }));
+      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledWith(expect.objectContaining({
+        startDate: nextDueDate,
+      }));
+    });
+
+    it('keeps weekly installments distinct from an explicitly shifted next due', async () => {
+      const calculator = new RecurringScheduleCalculator();
+      scheduleCalculator.calculateDueDates.mockImplementation(calculator.calculateDueDates.bind(calculator));
+      repository.findAllByInvestmentIds.mockResolvedValue([plan({
+        anchorDate: new Date('2026-11-01'),
+        createdAt: new Date('2026-11-01'),
+        historicalImportMode: 'OPENING_BALANCE',
+        cadenceUnit: 'week',
+        nextDueDate: new Date('2026-11-23'),
+      })]);
+
+      const result = await service.findScheduledOccurrencesByInvestmentIds(
+        [11], new Date('2026-11-01'), new Date('2026-11-30'),
+      );
+      expect(result.map((occurrence) => occurrence.dueDate)).toEqual([
+        '2026-11-23', '2026-11-29',
+      ]);
+    });
+
+    it('uses the reporting start when no next due is recorded', async () => {
+      const calculator = new RecurringScheduleCalculator();
+      scheduleCalculator.calculateDueDates.mockImplementation(calculator.calculateDueDates.bind(calculator));
+      repository.findAllByInvestmentIds.mockResolvedValue([plan({
+        createdAt: new Date('2026-12-01'), nextDueDate: null,
+      })]);
+      const result = await service.findScheduledOccurrencesByInvestmentIds(
+        [11], new Date('2026-12-01'), new Date('2026-12-31'),
+      );
+      expect(result.map((occurrence) => occurrence.dueDate)).toEqual(['2026-12-01']);
     });
   });
 

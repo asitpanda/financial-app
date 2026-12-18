@@ -50,6 +50,8 @@ The Investments workspace uses valid latest snapshots, including zero, for every
 
 ## Presentation and interaction
 - Use existing theme tokens; no hardcoded new palette. Reserve gain/loss semantics for actual performance, not capital movements. Use signs, labels and accessible contrast in addition to color.
+- All charts across all features MUST derive multi-category/series colors from shared helpers or palettes in `client/src/colors.ts`. Use `getStableSeriesColorMap` for categorical series without financial semantics; do not define feature-local palettes or generate colors inside chart components. Match legend and plot colors by stable series key rather than display label. Retain dedicated shared semantic colors for gains/losses, funding/current value and status, and theme colors for neutral text, axes and gridlines. This requirement covers existing and future charts; adopting the rule is not verification that every existing chart complies.
+- Chart colors MUST consider the active app theme and remain readable against their surfaces in both light and dark modes. Verify series, fills, labels, legends, axes and tooltips in both modes. Put required mode-specific series adjustments in shared color helpers or palettes rather than chart-local overrides; preserve series identity and financial semantics. Shared chart-tooltip colors may retain their intentionally opaque surface in both modes when contrast is adequate.
 - Use Indian currency formatting where applicable, consistent rounding and explicit units. Compact labels may use L/Cr; tooltips and grids should provide exact amounts. Label period, scope, valuation basis and projection status.
 - Chart value tooltips use shared `CHART_TOOLTIP_COLORS` for their opaque surface, border, title, series values and muted context, including Financial Wealth Progression. Keep card-info tooltip styling separate; preserve keyboard and touch access and constrain tooltip width to the viewport.
 - Use zero baselines for bars and filled areas; chronological axes and truthful time spacing. No misleading smoothing. Use accessible labels, keyboard interactions, text alternatives and touch-friendly tooltips.
@@ -60,6 +62,12 @@ The Investments workspace uses valid latest snapshots, including zero, for every
 - Preserve direct contribution/premium actions and grid CRUD; reuse existing forms. No automatic deductions. Show meaningful empty, loading and error states.
 
 ## Module defaults
+
+Investments color rollout is scoped to the charts/widgets rendered by `Investments.tsx` and `InvestmentsDashboardView.tsx`. Allocation, insurance coverage and expected-receipt categories use shared stable-key colors with active-mode lightness; category identity does not change when filtering or switching theme. Portfolio value/funding retain shared financial series colors with centralized dark-mode variants. Wealth Growth remains neutral because it includes funding; only investment P/L uses gain/loss colors. Its waterfall, insurance coverage and annual outlook value tooltips use opaque shared tooltip tokens, viewport-constrained widths and focus/touch access. This rollout is not certification of other screens or visual/browser acceptance.
+
+Wealth Growth Breakdown's waterfall distinguishes opening wealth, newly onboarded wealth and receipts with shared stable-key categorical colors; funding and current wealth use the shared investment series colors. The funding attribution segment matches the funding bar. Aggregate wealth growth remains neutral, and P/L alone retains gain/loss semantics.
+
+Portfolio Growth uses a non-scrolling content layout within the default card height: keep the legend and monthly back control visible and size the plot to the remaining width and height. Do not use a width-driven SVG aspect ratio that can overflow the card on wide screens.
 
 Dashboard fourth-row sizing override: Recent Transactions, Retirement Wealth and Quick Actions use SectionCard's default 480px height with internal scrolling. Only the cash/movement/goals row retains the shared configurable 380px height.
 

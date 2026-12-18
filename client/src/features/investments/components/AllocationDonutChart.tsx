@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Box, Stack, Typography, useTheme } from "@mui/material";
+import { Box, Stack, Tooltip, Typography, useTheme } from "@mui/material";
 import AppButton from "../../../components/common/AppButton";
 import Icon from "@mdi/react";
 import { mdiChevronLeft, mdiChevronRight } from "@mdi/js";
@@ -92,6 +92,7 @@ export default function AllocationDonutChart({
   const colorByKey = getStableSeriesColorMap(
     seriesKeys,
     "investments-allocation-donut",
+    theme.palette.mode,
   );
 
   const handleSegmentClick = (segment: InvestmentAllocationSegment) => {
@@ -229,8 +230,14 @@ export default function AllocationDonutChart({
         <Box sx={{ flexShrink: 0, position: "relative", alignSelf: "center" }}>
           <svg width={size} height={size} style={{ display: "block" }}>
             {segments.map((segment, index) => (
+              <Tooltip key={segment.key} enterTouchDelay={0} describeChild title={<Box>
+                <Typography sx={{ fontSize: 14, fontWeight: 700, color: CHART_TOOLTIP_COLORS.titleHex }}>{segment.label}</Typography>
+                <Typography sx={{ fontSize: 12, color: CHART_TOOLTIP_COLORS.neutralHex }}>{formatValue(segment.numericValue)} · {(segment.fraction * 100).toFixed(1)}%</Typography>
+              </Box>} slotProps={{ tooltip: { sx: { bgcolor: CHART_TOOLTIP_COLORS.backgroundHex, color: CHART_TOOLTIP_COLORS.labelHex, border: `1px solid ${CHART_TOOLTIP_COLORS.borderHex}`, p: 1.5, maxWidth: "min(320px, calc(100vw - 32px))", overflowWrap: "anywhere" } } }}>
               <path
-                key={segment.label}
+                tabIndex={0}
+                role="button"
+                aria-label={`${segment.label}: ${formatValue(segment.numericValue)}; ${(segment.fraction * 100).toFixed(1)}%`}
                 d={segment.d}
                 fill={segment.color}
                 opacity={activeIndex === null || activeIndex === index ? 1 : 0.35}
@@ -238,13 +245,22 @@ export default function AllocationDonutChart({
                 onMouseEnter={() => setActiveIndex(index)}
                 onMouseLeave={() => setActiveIndex(null)}
                 onClick={() => handleSegmentClick(segment)}
+                onFocus={() => setActiveIndex(index)}
+                onBlur={() => setActiveIndex(null)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    handleSegmentClick(segment);
+                  }
+                }}
               />
+              </Tooltip>
             ))}
             <text
               x={cx}
               y={cy - 8}
               textAnchor="middle"
-              style={{ fontSize: 11, fill: CHART_TOOLTIP_COLORS.mutedHex, fontWeight: 700 }}
+              style={{ fontSize: 11, fill: theme.palette.text.secondary, fontWeight: 700 }}
             >
               {active
                 ? active.label.slice(0, 12)
@@ -256,7 +272,7 @@ export default function AllocationDonutChart({
               x={cx}
               y={cy + 10}
               textAnchor="middle"
-              style={{ fontSize: 13, fill: CHART_TOOLTIP_COLORS.titleHex, fontWeight: 800 }}
+              style={{ fontSize: 13, fill: theme.palette.text.primary, fontWeight: 800 }}
             >
               {active ? `${(active.fraction * 100).toFixed(1)}%` : "100%"}
             </text>
@@ -266,7 +282,7 @@ export default function AllocationDonutChart({
               textAnchor="middle"
               style={{
                 fontSize: 10,
-                fill: CHART_TOOLTIP_COLORS.labelHex,
+                fill: theme.palette.text.primary,
                 fontWeight: 600,
               }}
             >
@@ -296,7 +312,7 @@ export default function AllocationDonutChart({
         </Typography>
         {segments.map((segment, index) => (
           <Box
-            key={segment.label}
+            key={segment.key}
             onMouseEnter={() => setActiveIndex(index)}
             onMouseLeave={() => setActiveIndex(null)}
             sx={{

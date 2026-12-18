@@ -14,6 +14,7 @@ import {
 } from "../investments.selectors";
 import type { Investment } from "../types/investment.types";
 import dayjs from "dayjs";
+import { CHART_TOOLTIP_COLORS, getStableSeriesColorMap } from "../../../colors";
 
 export type MaturityPlanningBucket = "30d" | "90d" | "180d";
 
@@ -44,6 +45,7 @@ export default function UpcomingMaturitiesBenefitsCard({
   investments, formatCurrency, onSelectInvestment, sx, contentSx,
 }: UpcomingMaturitiesBenefitsCardProps) {
   const theme = useTheme();
+  const receiptColors = getStableSeriesColorMap(["MATURITY", "BENEFIT"], "investments-expected-receipts", theme.palette.mode);
   const [activeBucket, setActiveBucket] = useState<MaturityPlanningBucket>("30d");
   const [horizon, setHorizon] = useState<MaturityOutlookHorizon>("5y");
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
@@ -142,14 +144,20 @@ export default function UpcomingMaturitiesBenefitsCard({
                 </Box>
                 <Box sx={{ display: "grid", gridTemplateColumns: `repeat(${annualData.length}, minmax(0, 1fr))`, height: "100%" }}>
                   {annualData.map((point, index) => (
-                    <Tooltip key={point.year} title={`${point.year}: Maturities ${formatCurrency(point.maturityAmount)}; Benefits ${formatCurrency(point.benefitAmount)}; Total ${formatCurrency(point.total)}${point.unrecordedCount ? `; ${point.unrecordedCount} amounts not recorded` : ""}`}>
+                    <Tooltip key={point.year} enterTouchDelay={0} describeChild
+                      slotProps={{ tooltip: { sx: { bgcolor: CHART_TOOLTIP_COLORS.backgroundHex, color: CHART_TOOLTIP_COLORS.labelHex, border: `1px solid ${CHART_TOOLTIP_COLORS.borderHex}`, p: 1.5, maxWidth: "min(320px, calc(100vw - 32px))", overflowWrap: "anywhere" } } }}
+                      title={<Box>
+                        <Typography sx={{ fontSize: 14, fontWeight: 700, color: CHART_TOOLTIP_COLORS.titleHex }}>{point.year} · Expected receipts</Typography>
+                        <Typography sx={{ fontSize: 12, color: CHART_TOOLTIP_COLORS.neutralHex }}>Maturities {formatCurrency(point.maturityAmount)}; Benefits {formatCurrency(point.benefitAmount)}; Total {formatCurrency(point.total)}</Typography>
+                        {point.unrecordedCount > 0 && <Typography sx={{ fontSize: 12, color: CHART_TOOLTIP_COLORS.mutedHex }}>{point.unrecordedCount} amounts not recorded</Typography>}
+                      </Box>}>
                       <ButtonBase onClick={() => setSelectedYear(point.year)}
                         aria-label={`${point.year}: ${formatCurrency(point.total)} recorded expected receipts; ${point.items.length} events; ${point.unrecordedCount} amounts not recorded; view records`}
                         sx={{ display: "grid", gridTemplateRows: "minmax(0, 1fr) 28px", alignItems: "stretch", height: "100%", minWidth: 0, borderRadius: 1, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
                         <Box sx={{ display: "flex", alignItems: "end", justifyContent: "center", height: "100%", minHeight: 0 }}>
                           <Box sx={{ width: "75%", height: `${point.total / maxAmount * 100}%`, display: "flex", flexDirection: "column", borderRadius: "3px 3px 0 0", overflow: "hidden" }}>
-                            <Box sx={{ flex: point.benefitAmount, bgcolor: theme.palette.info.light }} />
-                            <Box sx={{ flex: point.maturityAmount, bgcolor: theme.palette.primary.main }} />
+                            <Box sx={{ flex: point.benefitAmount, bgcolor: receiptColors.get("BENEFIT") }} />
+                            <Box sx={{ flex: point.maturityAmount, bgcolor: receiptColors.get("MATURITY") }} />
                           </Box>
                         </Box>
                         <Typography variant="caption" noWrap sx={{ width: "max-content", justifySelf: index === 0 ? "start" : index === annualData.length - 1 ? "end" : "center",
@@ -162,9 +170,9 @@ export default function UpcomingMaturitiesBenefitsCard({
             </Box>
           )}
           <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
-            {[["Maturities", theme.palette.primary.main], ["Benefits", theme.palette.info.light]].map(([label, color]) => (
-              <Stack key={label} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-                <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: color }} />
+            {[["MATURITY", "Maturities"], ["BENEFIT", "Benefits"]].map(([key, label]) => (
+              <Stack key={key} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+                <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: receiptColors.get(key) }} />
                 <Typography variant="caption" color="text.secondary">{label}</Typography>
               </Stack>
             ))}

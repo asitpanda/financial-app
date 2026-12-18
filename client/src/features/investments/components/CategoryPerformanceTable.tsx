@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Box, Stack, Typography } from "@mui/material";
+import { Box, Stack, Typography, useTheme } from "@mui/material";
 import AppButton from "../../../components/common/AppButton";
 import Icon from "@mdi/react";
 import { mdiChevronLeft, mdiChevronRight } from "@mdi/js";
@@ -21,6 +21,7 @@ export default function CategoryPerformanceTable({
   formatValue,
   onSelectRow,
 }: CategoryPerformanceTableProps) {
+  const theme = useTheme();
   const [drilledType, setDrilledType] = useState<string | null>(null);
   const [drilledCategory, setDrilledCategory] = useState<string | null>(null);
 
@@ -165,7 +166,7 @@ export default function CategoryPerformanceTable({
                 variant="body2"
                 sx={{
                   fontWeight: 800,
-                  color: getProfitLossHexColor(row.returnAmount, "gain"),
+                  color: getProfitLossHexColor(row.returnAmount, "gain", theme.palette.mode),
                 }}
               >
                 {row.returnAmount >= 0 ? "+" : ""}
@@ -173,7 +174,7 @@ export default function CategoryPerformanceTable({
               </Typography>
               <Typography
                 variant="caption"
-                sx={{ color: getProfitLossHexColor(row.returnPercentage, "gain") }}
+                sx={{ color: getProfitLossHexColor(row.returnPercentage, "gain", theme.palette.mode) }}
               >
                 {row.returnPercentage >= 0 ? "+" : ""}
                 {row.returnPercentage.toFixed(1)}%

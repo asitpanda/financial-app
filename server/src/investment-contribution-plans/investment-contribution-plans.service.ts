@@ -146,23 +146,40 @@ export class InvestmentContributionPlansService {
     const plans = await this.repository.findAllByInvestmentIds(investmentIds);
     return plans
       .filter((plan) => this.normalizePlanStatus(plan.status) === 'active')
-      .flatMap((plan) =>
-        this.scheduleCalculator
-          .calculateDueDates({
-            anchorDate: plan.anchorDate,
-            cadenceUnit: this.toCadenceUnit(plan.cadenceUnit),
-            cadenceInterval: Number(plan.cadenceInterval),
-            startDate: plan.nextDueDate ?? startDate,
-            cutoffDate,
-            endDate: plan.endDate ?? undefined,
-          })
-          .map((dueDate) => ({
-            planId: plan.id,
-            investmentId: plan.investmentId,
-            dueDate: this.toDateOnlyString(dueDate),
-            amount: Number(plan.amount),
-          })),
-      );
+      .flatMap((plan) => {
+        const cadenceUnit = this.toCadenceUnit(plan.cadenceUnit);
+        let dueDates = this.scheduleCalculator.calculateDueDates({
+          anchorDate: plan.anchorDate,
+          cadenceUnit,
+          cadenceInterval: Number(plan.cadenceInterval),
+          startDate: plan.nextDueDate ?? startDate,
+          cutoffDate,
+          endDate: plan.endDate ?? undefined,
+        });
+        if (plan.nextDueDate) {
+          const date = this.toUtcDateOnly(plan.nextDueDate);
+          if (
+            date >= this.toUtcDateOnly(plan.anchorDate) &&
+            date <= this.toUtcDateOnly(cutoffDate) &&
+            (!plan.endDate || date <= this.toUtcDateOnly(plan.endDate))
+          ) {
+            // A shifted monthly due replaces that month's anchor, not an extra installment.
+            if (cadenceUnit === 'month' || cadenceUnit === 'quarter' || cadenceUnit === 'year') {
+              const dueMonth = this.toDateOnlyString(date).slice(0, 7);
+              dueDates = dueDates.filter((dueDate) => this.toDateOnlyString(dueDate).slice(0, 7) !== dueMonth);
+            }
+            if (!dueDates.some((dueDate) => dueDate.getTime() === date.getTime())) {
+              dueDates.unshift(date);
+            }
+          }
+        }
+        return dueDates.map((dueDate) => ({
+          planId: plan.id,
+          investmentId: plan.investmentId,
+          dueDate: this.toDateOnlyString(dueDate),
+          amount: Number(plan.amount),
+        }));
+      });
   }
 
   async findAllActiveByUser(userId: number) {

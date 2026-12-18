@@ -30,7 +30,7 @@ export const mockInvestmentMetadata: InvestmentMetadataAssetTypeDto[] = [
   {
     id: 2,
     code: 'EQUITY',
-    label: 'Equity',
+    label: 'Market',
     accountingTreatment: 'INVESTMENT',
     categories: [
       {

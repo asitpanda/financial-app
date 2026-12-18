@@ -7,23 +7,31 @@ interface FilterBarProps {
   children: React.ReactNode;
   onReset?: () => void;
   resetLabel?: string;
+  embedded?: boolean;
 }
 
-export default function FilterBar({ children, onReset, resetLabel = 'Reset Filters' }: FilterBarProps) {
+export default function FilterBar({ children, onReset, resetLabel = 'Reset Filters', embedded = false }: FilterBarProps) {
   return (
     <Paper
       variant="outlined"
       sx={{
-        p: 1.25,
-        mb: 2,
-        border: '1px solid',
+        p: embedded ? 0 : 1.25,
+        mb: embedded ? 0 : 2,
+        border: embedded ? 0 : '1px solid',
         borderColor: 'divider',
         backgroundColor: (theme) =>
-          alpha(theme.palette.background.paper, theme.palette.mode === 'light' ? 0.9 : 0.96),
+          embedded ? 'transparent' : alpha(theme.palette.background.paper, theme.palette.mode === 'light' ? 0.9 : 0.96),
         boxShadow: 'none',
       }}
     >
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(6, minmax(0, 1fr))' }, gap: 1.5 }}>
+      <Box sx={{
+        display: 'grid',
+        gridTemplateColumns: embedded
+          ? { xs: 'repeat(2, minmax(0, 1fr))', md: 'minmax(0, 2fr) repeat(4, minmax(0, 1fr))' }
+          : { xs: '1fr', lg: 'repeat(6, minmax(0, 1fr))' },
+        gap: 1.5,
+        ...(embedded ? { '& > :first-child': { gridColumn: { xs: '1 / -1', md: 'auto' } } } : {}),
+      }}>
         {children}
         {onReset ? (
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: { xs: 'stretch', lg: 'flex-end' } }}>

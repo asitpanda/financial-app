@@ -433,6 +433,7 @@ export default function InvestmentsDashboardView({
       >
         <SectionCard
           title="Portfolio Growth"
+          contentSx={{ display: "flex", flexDirection: "column", overflow: "hidden", scrollbarGutter: "auto" }}
           info="Portfolio value is shown as a zero-baseline area with gross invested capital as a comparison line for open holdings, by April-to-March fiscal year. Select a fiscal-year point to explore monthly values. Gross contributions and savings-linked premiums remain included alongside actual receipts. Values use snapshots available by each reporting date; without one, remaining funding is estimated as contributions minus receipts, floored at zero. Portfolio value or P/L may be unavailable for some periods; unknown values remain gaps and are identified in point tooltips. Protection is excluded. This is open-holdings history, not lifetime performance or guaranteed policy value."
           sx={widgetCardSx}
           empty={portfolioGrowthData.length === 0}

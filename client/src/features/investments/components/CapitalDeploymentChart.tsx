@@ -1,6 +1,7 @@
-import { Box, ButtonBase, Stack, Typography } from "@mui/material";
+import { Box, ButtonBase, Stack, Typography, useTheme } from "@mui/material";
 import AppButton from "../../../components/common/AppButton";
 import type { InvestmentCapitalDeploymentPoint } from "../investments.selectors";
+import { getInvestmentChartSeriesColors } from "../../../colors";
 
 interface CapitalDeploymentChartProps {
   data: InvestmentCapitalDeploymentPoint[];
@@ -17,6 +18,8 @@ export default function CapitalDeploymentChart({
   isDrillMode,
   formatValue,
 }: CapitalDeploymentChartProps) {
+  const theme = useTheme();
+  const seriesColors = getInvestmentChartSeriesColors(theme.palette.mode);
   const maxAmount = Math.max(...data.map((point) => point.invested), 1);
   const xAxisStep = Math.max(1, Math.ceil((data.length - 1) / 3));
 
@@ -79,7 +82,7 @@ export default function CapitalDeploymentChart({
                     height: `calc((100% - 24px) * ${point.invested / maxAmount})`,
                     minHeight: point.invested > 0 ? 3 : 0,
                     flexShrink: 0,
-                    bgcolor: "primary.main",
+                    bgcolor: seriesColors.investedAltHex,
                     opacity: 0.72,
                     borderRadius: "4px 4px 0 0",
                   }}

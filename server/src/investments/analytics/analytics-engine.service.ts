@@ -5,7 +5,11 @@ import { ValuationSnapshotsService } from '../../valuation-snapshots/valuation-s
 import type { EventLike, SnapshotLike, SummaryInvestment } from '../investment.types';
 import { generatePeriods } from './period-generator';
 import { ACTIVITY_EVENT_TYPES, reconcileWealthGrowth, type WealthGrowthBreakdown, type AnalyticsCapitalAddition, type AnalyticsFacts, type AnalyticsPoint, type AnalyticsQuery } from './analytics.types';
-import { adjustRecordedValue, resolveInvestmentCashTotals, summarizeInvestmentCashFlows } from '../investment-cash-flow';
+import type { InvestmentPosition } from '../calculation/investment-calculation.engine';
+
+export type InvestmentPositionResolver = (
+  investment: SummaryInvestment, snapshots: SnapshotLike[], asOf: Date, events: EventLike[],
+) => InvestmentPosition;
 
 @Injectable()
 export class AnalyticsEngineService {
@@ -14,7 +18,7 @@ export class AnalyticsEngineService {
     private readonly valuationSnapshotsService: ValuationSnapshotsService,
   ) {}
 
-  async calculate(query: AnalyticsQuery, facts: AnalyticsFacts): Promise<AnalyticsPoint[]> {
+  async calculate(query: AnalyticsQuery, facts: AnalyticsFacts, resolvePosition: InvestmentPositionResolver): Promise<AnalyticsPoint[]> {
     const investmentById = new Map(facts.investments.map((investment) => [String(investment.id), investment]));
     const treatmentById = new Map(facts.investments.map((investment) => [String(investment.id), investment.accountingTreatment ?? 'INVESTMENT']));
     const confirmedEvents = facts.events.filter((event) => String(event.status ?? '').toUpperCase() === 'CONFIRMED' && event.eventDate && treatmentById.get(String(event.investmentId)) !== 'PROTECTION_EXPENSE');
@@ -42,9 +46,9 @@ export class AnalyticsEngineService {
       const newPremium = periodEvents.filter(isPremium).reduce((sum, event) => sum + amount(event), 0);
       const newIncomeCredit = periodEvents.filter((event) => event.eventType === 'INCOME_CREDIT').reduce((sum, event) => sum + amount(event), 0);
       cumulativeWithdrawn += newWithdrawal;
-      const resolvedPortfolioValue = this.resolvePortfolioValue(period.endDate, facts);
+      const resolvedPortfolioValue = this.resolvePortfolioValue(period.endDate, facts, resolvePosition);
       const portfolioValue = resolvedPortfolioValue;
-      const portfolioValueQuality = this.resolvePortfolioValueQuality(period.endDate, facts, resolvedPortfolioValue);
+      const portfolioValueQuality = this.resolvePortfolioValueQuality(period.endDate, facts, resolvedPortfolioValue, resolvePosition);
       const breakdown = { invested: {} as Record<string, number>, returns: {} as Record<string, number | null> };
       const valueSources = { snapshot: 0, derived: 0, invested: 0 };
       let totalReceived = 0;
@@ -54,25 +58,25 @@ export class AnalyticsEngineService {
         const events = confirmedEvents.filter((event) => String(event.investmentId) === String(investment.id) && new Date(event.eventDate as Date) <= period.endDate);
         if (investment.startDate && new Date(investment.startDate) > period.endDate && events.length === 0) continue;
         const snapshots = facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id));
-        const valuation = this.resolveInvestmentPortfolioValue(investment, snapshots, period.endDate, events);
-        const cashFlows = resolveInvestmentCashTotals(
-          events,
-          investment.accountingTreatment,
-          investment.startDate && new Date(investment.startDate) <= period.endDate ? Number(investment.totalInvested ?? 0) : 0,
-          period.endDate,
-        );
+        const position = resolvePosition(investment, snapshots, period.endDate, events);
+        const valuation = this.resolveAnalyticsValuation(position);
+        const cashFlows = {
+          totalContributed: position.flows.capital,
+          totalReceived: position.flows.receipts,
+          hasCapitalHistory: position.flows.hasCapitalHistory,
+        };
         const principal = cashFlows.totalContributed;
         totalReceived += cashFlows.totalReceived;
         const key = String(investment.assetType ?? 'OTHER');
         breakdown.invested[key] = (breakdown.invested[key] ?? 0) + principal;
-        if (!cashFlows.hasCapitalHistory) {
+        if (!cashFlows.hasCapitalHistory || valuation.value == null || position.profitLoss == null) {
           unresolvedPerformance = true;
           breakdown.returns[key] = null;
         } else if (breakdown.returns[key] !== null) {
-          breakdown.returns[key] = (breakdown.returns[key] ?? 0) + valuation.value + cashFlows.totalReceived - principal;
+          breakdown.returns[key] = (breakdown.returns[key] ?? 0) + position.profitLoss;
         }
+        if (valuation.value == null) continue;
         if (valuation.source === 'snapshot') valueSources.snapshot += valuation.value;
-        else if (valuation.source === 'invested') valueSources.invested += valuation.value;
         else valueSources.derived += valuation.value;
       }
       const invested = Object.values(breakdown.invested).reduce((total, value) => total + value, 0);
@@ -114,7 +118,7 @@ export class AnalyticsEngineService {
     };
   }
 
-  calculateWealthGrowth(facts: AnalyticsFacts, asOf = new Date()): WealthGrowthBreakdown[] {
+  calculateWealthGrowth(facts: AnalyticsFacts, asOf: Date, resolvePosition: InvestmentPositionResolver): WealthGrowthBreakdown[] {
     const investments = facts.investments.filter((investment) =>
       investment.accountingTreatment !== 'PROTECTION_EXPENSE' &&
       Number.isFinite(new Date(investment.createdAt).getTime()) && new Date(investment.createdAt) <= asOf &&
@@ -126,11 +130,11 @@ export class AnalyticsEngineService {
     if (baseline > asOf) baseline.setTime(asOf.getTime());
     const scopedFacts = { ...facts, investments };
     return [
-      this.buildWealthGrowthPeriod('since-onboarding', 'Since Onboarding', baseline, asOf, scopedFacts),
+      this.buildWealthGrowthPeriod('since-onboarding', 'Since Onboarding', baseline, asOf, scopedFacts, resolvePosition),
     ];
   }
 
-  calculateRecordedWealthHistory(facts: AnalyticsFacts, dates: Date[], asOf = new Date()) {
+  calculateRecordedWealthHistory(facts: AnalyticsFacts, dates: Date[], asOf: Date, resolvePosition: InvestmentPositionResolver) {
     const investments = facts.investments.filter((investment) => investment.accountingTreatment !== 'PROTECTION_EXPENSE');
     return dates.map((date) => {
       if (investments.some((investment) => !investment.createdAt || !Number.isFinite(new Date(investment.createdAt).getTime()))) {
@@ -139,13 +143,15 @@ export class AnalyticsEngineService {
       if (investments.length === 0) {
         return { date: date.toISOString(), investmentWealth: 0, estimated: false, onboardingCount: 0, unavailableReasons: [] as string[] };
       }
-      const period = this.buildWealthGrowthPeriod('recorded-history', 'Recorded history', date, asOf, { ...facts, investments });
+      const period = this.buildWealthGrowthPeriod('recorded-history', 'Recorded history', date, asOf, { ...facts, investments }, resolvePosition);
       const estimated = investments.some((investment) => {
         if (new Date(investment.createdAt) > date || (investment.startDate && new Date(investment.startDate) > date) ||
           (String(investment.status).toLowerCase() === 'closed' && investment.closedAt && new Date(investment.closedAt) <= date)) return false;
-        return this.resolveInvestmentPortfolioValue({ ...investment, totalInvested: 0 },
-          facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id)), date,
-          facts.events.filter((event) => String(event.investmentId) === String(investment.id))).source !== 'snapshot';
+        const holding = { ...investment, totalInvested: 0 };
+        const snapshots = facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id));
+        const events = facts.events.filter((event) => String(event.investmentId) === String(investment.id));
+        return this.resolveAnalyticsValuation(
+          resolvePosition(holding, snapshots, date, events)).source !== 'snapshot';
       });
       return {
         date: date.toISOString(),
@@ -159,6 +165,7 @@ export class AnalyticsEngineService {
 
   private buildWealthGrowthPeriod(
     key: string, label: string, from: Date, to: Date, facts: AnalyticsFacts,
+    resolvePosition: InvestmentPositionResolver,
   ): WealthGrowthBreakdown {
     let openingWealth: number | null = 0;
     let newlyOnboardedWealth: number | null = 0;
@@ -217,9 +224,15 @@ export class AnalyticsEngineService {
           reasons.add(`${investment.name}: recorded activity amounts are incomplete.`);
           return null;
         }
-        const valuation = this.resolveInvestmentPortfolioValue({ ...investment, totalInvested: 0 }, snapshots, date, datedEvents);
+        const holding = { ...investment, totalInvested: 0 };
+        const valuation = this.resolveAnalyticsValuation(
+          resolvePosition(holding, snapshots, date, datedEvents));
+        if (valuation.value == null) {
+          reasons.add(`${investment.name}: valuation evidence is incomplete.`);
+          return null;
+        }
         if (valuation.source !== 'snapshot') estimated = true;
-        return valuation;
+        return { value: valuation.value, source: valuation.source };
       };
       const opening = alreadyTracked ? resolveAt(from) : { value: 0, source: 'snapshot' as const };
       openingWealth = openingWealth == null || opening == null ? null : openingWealth + opening.value;
@@ -269,107 +282,17 @@ export class AnalyticsEngineService {
     };
   }
 
-  resolveInvestmentPortfolioValue(
-    investment: SummaryInvestment,
-    snapshots: SnapshotLike[] = [],
-    pointDate: Date = new Date(),
-    events: EventLike[] = [],
-  ) {
-    const asOf = new Date(Math.min(pointDate.getTime(), Date.now()));
-    if (investment.accountingTreatment === 'PROTECTION_EXPENSE' ||
-      (String(investment.status).toLowerCase() === 'closed' &&
-        (!investment.closedAt || new Date(investment.closedAt) <= asOf))) {
-      return { value: 0, source: 'estimated' as const };
-    }
-    const eligibleSnapshots = snapshots.filter((snapshot) =>
-      snapshot.snapshotDate && new Date(snapshot.snapshotDate) <= asOf &&
-      snapshot.marketValue != null && Number.isFinite(Number(snapshot.marketValue)) && Number(snapshot.marketValue) >= 0,
-    );
-    if (eligibleSnapshots.length > 0) {
-      return this.resolveInvestmentValueAtDate(investment, eligibleSnapshots, asOf, events);
-    }
-    const cashFlows = resolveInvestmentCashTotals(
-      events,
-      investment.accountingTreatment,
-      investment.startDate && new Date(investment.startDate) <= asOf ? Number(investment.totalInvested ?? 0) : 0,
-      asOf,
-    );
-    return { value: Math.max(0, cashFlows.totalContributed - cashFlows.totalReceived), source: 'estimated' as const };
-  }
-
-  resolveInvestmentValueAtDate(
-    investment: SummaryInvestment,
-    snapshots: SnapshotLike[] = [],
-    pointDate: Date,
-    events: EventLike[] = [],
-  ) {
-    const latestSnapshot = [...snapshots]
-      .filter((snapshot) => snapshot.snapshotDate && new Date(snapshot.snapshotDate).getTime() <= pointDate.getTime())
-      .sort((left, right) =>
-        new Date(right.snapshotDate as Date).getTime() - new Date(left.snapshotDate as Date).getTime() ||
-        Number(right.id) - Number(left.id),
-      )[0];
-
-    if (latestSnapshot?.snapshotDate) {
-      const adjustedValue = adjustRecordedValue(
-        Number(latestSnapshot.marketValue ?? 0),
-        latestSnapshot.snapshotDate,
-        pointDate,
-        events,
-        investment.accountingTreatment,
-      );
-      return { value: adjustedValue.value, source: adjustedValue.adjusted ? 'estimated' as const : 'snapshot' as const };
-    }
-
-    const derivedValuation = this.deriveEventValuation(
-      events.filter((event) => event.eventDate && new Date(event.eventDate).getTime() <= pointDate.getTime()),
-      investment.accountingTreatment,
-    );
-    if (derivedValuation) {
-      return { value: derivedValuation.currentValue, source: derivedValuation.currentValueSource ?? 'estimated' as const };
-    }
-
-    if (investment.lastValuationAt && new Date(investment.lastValuationAt) <= pointDate && investment.currentValue != null) {
-      return { value: Number(investment.currentValue), source: 'estimated' as const };
-    }
-    if (investment.startDate && new Date(investment.startDate) <= pointDate) {
-      return { value: Number(investment.totalInvested ?? 0), source: 'invested' as const };
-    }
-    return { value: 0, source: 'invested' as const };
-  }
-
-  deriveEventValuation(events: EventLike[] = [], accountingTreatment: SummaryInvestment['accountingTreatment'] = 'INVESTMENT') {
-    const confirmedEvents = events.filter((event) => String(event.status ?? '').toUpperCase() === 'CONFIRMED');
-    if (confirmedEvents.length === 0 || accountingTreatment === 'PROTECTION_EXPENSE') return null;
-
-    const cashFlows = summarizeInvestmentCashFlows(confirmedEvents, accountingTreatment);
-    const principalIn = cashFlows.totalContributed;
-    const principalOut = cashFlows.totalWithdrawn;
-
-    if (accountingTreatment === 'INSURANCE_SAVINGS') {
-      return {
-        totalInvested: principalIn,
-        currentValue: 0,
-        currentValueSource: 'manual' as const,
-        lastValuationAt: confirmedEvents
-          .filter((event) => event.eventDate)
-          .sort((left, right) => new Date(right.eventDate as Date).getTime() - new Date(left.eventDate as Date).getTime())[0]?.eventDate ?? null,
-      };
-    }
-
+  private resolveAnalyticsValuation(position: InvestmentPosition) {
     return {
-      totalInvested: principalIn - principalOut,
-      currentValue: Math.max(0, cashFlows.netFunding + cashFlows.retainedIncome),
-      currentValueSource: 'manual' as const,
-      lastValuationAt: confirmedEvents
-        .filter((event) => event.eventDate)
-        .sort((left, right) => new Date(right.eventDate as Date).getTime() - new Date(left.eventDate as Date).getTime())[0]?.eventDate ?? null,
+      value: position.valuation.value,
+      source: position.valuation.basis === 'SNAPSHOT' ? 'snapshot' as const : 'estimated' as const,
     };
   }
 
-  private resolvePortfolioValue(periodEnd: Date, facts: AnalyticsFacts): number | null {
+  private resolvePortfolioValue(periodEnd: Date, facts: AnalyticsFacts, resolvePosition: InvestmentPositionResolver): number | null {
     let value = 0;
     let hasValue = false;
+    let unavailable = false;
 
     facts.investments.forEach((investment) => {
       if (investment.accountingTreatment === 'PROTECTION_EXPENSE') return;
@@ -377,29 +300,34 @@ export class AnalyticsEngineService {
       const investmentEvents = facts.events.filter((event) => String(event.investmentId) === String(investment.id));
       if (investment.startDate && new Date(investment.startDate) > periodEnd &&
         !investmentEvents.some((event) => String(event.status ?? '').toUpperCase() === 'CONFIRMED' && event.eventDate && new Date(event.eventDate) <= periodEnd)) return;
-      const resolvedValue = this.resolveInvestmentPortfolioValue(investment, investmentSnapshots, periodEnd, investmentEvents);
+      const resolvedValue = this.resolveAnalyticsValuation(
+        resolvePosition(investment, investmentSnapshots, periodEnd, investmentEvents));
+      if (resolvedValue.value == null) {
+        unavailable = true;
+        return;
+      }
       value += resolvedValue.value;
       hasValue = true;
     });
 
-    return hasValue ? value : null;
+    return hasValue && !unavailable ? value : null;
   }
 
   private resolvePortfolioValueQuality(
     periodEnd: Date,
     facts: AnalyticsFacts,
     resolvedValue: number | null,
+    resolvePosition: InvestmentPositionResolver,
   ): AnalyticsPoint['dataQuality']['portfolioValue'] {
     if (resolvedValue === null) return 'unknown';
 
     const includedInvestments = facts.investments.filter((investment) => investment.accountingTreatment !== 'PROTECTION_EXPENSE');
-    const valuations = includedInvestments.map((investment) => this.resolveInvestmentPortfolioValue(
-      investment,
-      facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id)),
-      periodEnd,
-      facts.events.filter((event) => String(event.investmentId) === String(investment.id)),
+    const valuations = includedInvestments.map((investment) => this.resolveAnalyticsValuation(
+      resolvePosition(investment,
+        facts.snapshots.filter((snapshot) => String(snapshot.investmentId) === String(investment.id)),
+        periodEnd, facts.events.filter((event) => String(event.investmentId) === String(investment.id))),
     ));
-    if (valuations.some((valuation) => valuation.source === 'estimated' || valuation.source === 'manual')) return 'derived';
+    if (valuations.some((valuation) => valuation.source === 'estimated')) return 'derived';
     if (valuations.length > 0 && valuations.every((valuation) => valuation.source === 'snapshot')) return 'observed';
 
     const hasConfirmedEvent = facts.events.some(

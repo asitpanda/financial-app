@@ -25,6 +25,7 @@ const investmentsService = {
   getMetadata: vi.fn(),
   getPerformance: vi.fn(),
   findOne: vi.fn(),
+  findDetailShell: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
 };
@@ -63,6 +64,7 @@ describe('Investments API', () => {
     investmentsService.getMetadata.mockResolvedValue({ assetTypes: [] });
     investmentsService.getPerformance.mockResolvedValue({ points: [] });
     investmentsService.findOne.mockResolvedValue({ id: 19, name: 'Index fund' });
+    investmentsService.findDetailShell.mockResolvedValue({ id: 19, name: 'Index fund', currentValue: 100 });
     investmentsService.update.mockResolvedValue({ id: 19, name: 'Updated fund' });
     investmentsService.remove.mockResolvedValue({ deleted: true });
   });
@@ -180,10 +182,18 @@ describe('Investments API', () => {
 
   describe('GET /api/investments/dashboard', () => {
     it('returns dashboard analytics for the current user', async () => {
+      const benefitDate = new Date('2026-01-01T00:00:00.000Z');
+      investmentsService.getDashboardAnalytics.mockResolvedValue({
+        lifetimePerformance: { currency: 'INR', currentValue: 1250, profitLoss: null },
+        widgets: { maturityBenefitOutlook: { investments: [{ id: 19, benefits: [{ id: 1, investmentId: 19, amount: 100, benefitDate }] }] } },
+      });
       const response = await request(app.getHttpServer()).get('/api/investments/dashboard');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ totalValue: 1250 });
+      expect(response.body).toEqual({
+        lifetimePerformance: { currency: 'INR', currentValue: 1250, profitLoss: null },
+        widgets: { maturityBenefitOutlook: { investments: [{ id: 19, benefits: [{ id: 1, investmentId: 19, amount: 100, benefitDate: benefitDate.toISOString() }] }] } },
+      });
       expect(investmentsService.getDashboardAnalytics).toHaveBeenCalledWith(7);
     });
   });
@@ -209,6 +219,15 @@ describe('Investments API', () => {
   });
 
   describe('GET /api/investments/:id', () => {
+    it('uses portfolio detail valuation when explicitly requested', async () => {
+      const response = await request(app.getHttpServer()).get('/api/investments/19?valuationMode=portfolio');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ id: 19, currentValue: 100 });
+      expect(investmentsService.findDetailShell).toHaveBeenCalledWith(19, 7, true);
+      expect(investmentsService.findOne).not.toHaveBeenCalled();
+    });
+
     it('returns the investment for the current user', async () => {
       const response = await request(app.getHttpServer()).get('/api/investments/19');
 

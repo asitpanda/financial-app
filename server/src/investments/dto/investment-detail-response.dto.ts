@@ -77,6 +77,21 @@ export class InvestmentDetailResponseDto {
   @ApiPropertyOptional()
   currentValue?: number;
 
+  @ApiPropertyOptional({ description: 'Gross contributed capital when valuationMode=portfolio.' })
+  totalContributed?: number;
+
+  @ApiPropertyOptional({ description: 'Actual withdrawals and benefits when valuationMode=portfolio.' })
+  totalReceived?: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  gainLossAmount?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  gainLossPercentage?: number | null;
+
+  @ApiPropertyOptional()
+  premiumsPaid?: number;
+
   @ApiPropertyOptional({ description: 'Actual withdrawals plus received benefits for a closed investment.' })
   realizedAmount?: number;
 

@@ -103,6 +103,8 @@ export default function CategoryPerformanceTable({
       </Box>
 
       {visibleRows.map((row) => {
+        const returnAmount = row.returnAmount != null && Number.isFinite(row.returnAmount) ? row.returnAmount : null;
+        const returnPercentage = returnAmount != null && row.returnPercentage != null && Number.isFinite(row.returnPercentage) ? row.returnPercentage : null;
         const hasDrillChildren = drilledType
           ? (!drilledCategory && row.holdings > 1 && holdingRows?.some(
               (r) => r.assetType === drilledType && r.assetCategory === row.key,
@@ -166,18 +168,16 @@ export default function CategoryPerformanceTable({
                 variant="body2"
                 sx={{
                   fontWeight: 800,
-                  color: getProfitLossHexColor(row.returnAmount, "gain", theme.palette.mode),
+                  color: returnAmount != null ? getProfitLossHexColor(returnAmount, "gain", theme.palette.mode) : "text.secondary",
                 }}
               >
-                {row.returnAmount >= 0 ? "+" : ""}
-                {formatValue(row.returnAmount)}
+                {returnAmount != null ? `${returnAmount >= 0 ? "+" : ""}${formatValue(returnAmount)}` : "P/L unavailable"}
               </Typography>
               <Typography
                 variant="caption"
-                sx={{ color: getProfitLossHexColor(row.returnPercentage, "gain", theme.palette.mode) }}
+                sx={{ color: returnPercentage != null ? getProfitLossHexColor(returnPercentage, "gain", theme.palette.mode) : "text.secondary" }}
               >
-                {row.returnPercentage >= 0 ? "+" : ""}
-                {row.returnPercentage.toFixed(1)}%
+                {returnPercentage != null ? `${returnPercentage >= 0 ? "+" : ""}${returnPercentage.toFixed(1)}%` : "Return unavailable"}
               </Typography>
             </Box>
           </Box>

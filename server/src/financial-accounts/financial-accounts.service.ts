@@ -52,8 +52,8 @@ export class FinancialAccountsService {
     return withBalance.currentBalance;
   }
 
-  async getRecordedBalanceHistory(userId: number, additionalDates: Date[] = [], asOf = new Date()) {
-    const accounts = (await this.repository.findAll(String(userId))).filter((account) => account.isActive);
+  async getRecordedBalanceHistory(userId: number, additionalDates: Date[] = [], asOf = new Date(), suppliedAccounts?: FinancialAccountRecord[]) {
+    const accounts = (suppliedAccounts ?? await this.repository.findAll(String(userId))).filter((account) => account.isActive);
     const currencies = new Set(accounts.map((account) => String(account.currency ?? '').toUpperCase()));
     const currency = currencies.size === 1 ? [...currencies][0] : null;
     const invalidAccounts = accounts.some((account) => !account.currency || account.openingBalance == null || account.createdAt == null || !Number.isFinite(Number(account.openingBalance)) ||

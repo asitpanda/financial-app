@@ -40,6 +40,9 @@ export type TransactionRecord = {
   amount: number;
   categoryId: number | null;
   categoryLabelSnapshot: string | null;
+  categoryName?: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
   sourceAccountId: number | null;
   destinationAccountId: number | null;
   date: Date;

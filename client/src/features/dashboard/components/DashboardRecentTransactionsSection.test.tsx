@@ -49,4 +49,15 @@ describe('DashboardRecentTransactionsSection', () => {
     await user.click(screen.getByRole('button', { name: 'View All' }));
     expect(onOpenTransactions).toHaveBeenCalledOnce();
   });
+
+  it('uses paginated category presentation while preserving the recorded label', () => {
+    const { container } = render(<DashboardRecentTransactionsSection recentTransactions={[
+      { id: '1', type: 'EXPENSE', amount: 5, date: '2026-01-02', categoryLabelSnapshot: 'Old name', categoryName: 'Renamed', categoryColor: '#4ECDC4', categoryIcon: 'home' } as never,
+      { id: '2', type: 'INCOME', amount: 1, date: '2026-01-02', categoryName: 'Salary' } as never,
+    ]} onOpenTransactions={vi.fn()} onAddTransaction={vi.fn()} />);
+    expect(screen.getByText('Old name')).toBeInTheDocument();
+    expect(screen.queryByText('Renamed')).not.toBeInTheDocument();
+    expect(screen.getByText('Salary')).toBeInTheDocument();
+    expect(container.querySelector('[style*="color: rgb(78, 205, 196)"]')).not.toBeNull();
+  });
 });

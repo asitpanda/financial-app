@@ -16,6 +16,14 @@ describe("TransactionsAddEditDrawer", () => {
     ]);
   });
 
+  it("uses supplied accounts without issuing a duplicate account request", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<TransactionsAddEditDrawer open onClose={vi.fn()} accounts={[{ id: 9, displayName: "Cached account" } as never]} />);
+    await user.click(screen.getByRole("combobox", { name: "Source account" }));
+    expect(screen.getByRole("option", { name: "Cached account" })).toBeInTheDocument();
+    expect(getFinancialAccounts).not.toHaveBeenCalled();
+  });
+
   it("shows only the fields required for the selected transaction type", async () => {
     const user = userEvent.setup();
 

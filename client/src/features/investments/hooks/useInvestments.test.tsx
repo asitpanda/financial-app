@@ -4,11 +4,14 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import investmentApi from '../api/investments.api';
 import investmentBenefitsApi from '../api/investmentBenefits.api';
+import investmentAssetTaxonomyApi from '../api/investmentAssetTaxonomy.api';
+import * as financialAccountsApi from '../../accounts/financialAccounts.api';
 import {
   useCreateInvestment,
   useDeleteInvestment,
   useInvestment,
   useInvestmentSummaryPageData,
+  useInvestmentReferenceData,
   useUpdateInvestment,
 } from './useInvestments';
 import {
@@ -30,6 +33,30 @@ const createWrapper = (queryClient = createQueryClient()) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('useInvestments', () => {
+  describe('useInvestmentReferenceData', () => {
+    it('reuses the action-loaded account cache while loading taxonomy and metadata for the drawer', async () => {
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(['financial-accounts'], [{ id: 7, name: 'Savings' }]);
+      const getAccounts = vi.spyOn(financialAccountsApi, 'getFinancialAccounts');
+      const getTaxonomy = vi.spyOn(investmentAssetTaxonomyApi, 'getAll').mockResolvedValue([]);
+      const getMetadata = vi.spyOn(investmentApi, 'getMetadata').mockResolvedValue({ asset_configs: [] } as never);
+      const { result } = renderHook(() => useInvestmentReferenceData(), { wrapper: createWrapper(queryClient) });
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.accounts).toEqual([{ id: 7, name: 'Savings' }]);
+      expect(getAccounts).not.toHaveBeenCalled();
+      expect(getTaxonomy).toHaveBeenCalledOnce();
+      expect(getMetadata).toHaveBeenCalledOnce();
+    });
+
+    it('rejects malformed account data instead of opening an empty successful form', async () => {
+      vi.spyOn(financialAccountsApi, 'getFinancialAccounts').mockResolvedValue(null as never);
+      vi.spyOn(investmentAssetTaxonomyApi, 'getAll').mockResolvedValue([]);
+      vi.spyOn(investmentApi, 'getMetadata').mockResolvedValue({ asset_configs: [] } as never);
+      const { result } = renderHook(() => useInvestmentReferenceData(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.error).toBeTruthy());
+      expect(result.current.ready).toBe(false);
+    });
+  });
   it('normalizes malformed list data and reports load failures', async () => {
     vi.spyOn(investmentApi, 'getAll').mockResolvedValue(null as never);
     const first = renderHook(() => useInvestmentSummaryPageData(), { wrapper: createWrapper() });

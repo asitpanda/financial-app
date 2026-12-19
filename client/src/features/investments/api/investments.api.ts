@@ -25,8 +25,9 @@ export const getInvestments = async (
 
 export const getInvestmentById = async (
   id: string | number,
+  portfolioValuation = false,
 ): Promise<InvestmentDetailShell> => {
-  const response = await apiClient.get(`/investments/${id}`);
+  const response = await apiClient.get(`/investments/${id}${portfolioValuation ? '?valuationMode=portfolio' : ''}`);
   return response.data;
 };
 

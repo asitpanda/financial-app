@@ -117,6 +117,7 @@ export default function FinancialAccountFormDrawer({
       }
 
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] });
       queryClient.invalidateQueries({ queryKey: ['transactions', 'page-data'] });
       queryClient.invalidateQueries({ queryKey: ['investments', 'reference-data'] });
       reset(defaultValues);

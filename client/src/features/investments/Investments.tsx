@@ -35,7 +35,6 @@ import {
 } from "./investments.selectors";
 import type { InvestmentDrawerData } from "./types/investment.types";
 import type { InvestmentSummaryPagination } from "./types/investment.types";
-import { useInvestmentBenefits } from "./hooks/useInvestmentBenefits";
 import { useCurrencyFormatter } from "../../utils/currency";
 import { useDateFormatter } from "../../utils/date";
 
@@ -114,8 +113,6 @@ export default function Investments() {
   } = useInvestmentReferenceData();
   const dashboardEnabled = true;
   const dashboardAnalyticsQuery = useInvestmentDashboardAnalytics(dashboardEnabled);
-  const investmentBenefitsQuery = useInvestmentBenefits();
-  const investmentBenefitsData = investmentBenefitsQuery.data;
   const loading = investmentsLoading;
   const error =
     uiError ||
@@ -123,8 +120,6 @@ export default function Investments() {
       ? "Failed to load investments"
       : referenceDataError
         ? "Failed to load investment reference data"
-          : investmentBenefitsQuery.error
-            ? "Failed to load investment benefits"
         : dashboardEnabled && dashboardAnalyticsQuery.error
           ? "Failed to load investment dashboard"
         : "");
@@ -132,29 +127,14 @@ export default function Investments() {
   const summaryInvestments = useMemo(() => {
     if (!Array.isArray(rawInvestments)) return [];
 
-    const investmentBenefits = investmentBenefitsData ?? [];
-    const benefitsByInvestmentId = new Map<string, typeof investmentBenefits>();
-    for (const benefit of investmentBenefits) {
-      const key = String(benefit.investmentId);
-      const benefits = benefitsByInvestmentId.get(key) ?? [];
-      benefits.push(benefit);
-      benefitsByInvestmentId.set(key, benefits);
-    }
+    return getNormalizedInvestments(rawInvestments, taxonomyNodes);
+  }, [rawInvestments, taxonomyNodes]);
 
-    const portfolioAssets = new Map((dashboardAnalyticsQuery.data?.widgets.assets ?? []).map((investment) => [String(investment.id), investment]));
-    const resolvedInvestments = rawInvestments.map((investment) => ({ ...investment, ...portfolioAssets.get(String(investment.id)) }));
-    return getNormalizedInvestments(resolvedInvestments, taxonomyNodes).map((investment) => ({
-      ...investment,
-      benefits: benefitsByInvestmentId.get(String(investment.id)) ?? [],
-    }));
-  }, [rawInvestments, taxonomyNodes, investmentBenefitsData, dashboardAnalyticsQuery.data]);
-
-  const selectedPortfolioAsset = dashboardAnalyticsQuery.data?.widgets.assets.find((investment) => String(investment.id) === String(selectedInvestmentId));
   const selectedInvestmentSummary = getInvestmentSelectedById(
     summaryInvestments,
     selectedInvestmentId,
-  ) ?? (selectedPortfolioAsset ? normalizeInvestmentForUi(selectedPortfolioAsset, taxonomyNodes) : null);
-  const selectedInvestmentQuery = useInvestment(selectedInvestmentId);
+  );
+  const selectedInvestmentQuery = useInvestment(selectedInvestmentId, true);
   const investmentDetailEnabled =
     drawerOpen && selectedInvestmentId != null && selectedInvestmentId !== "";
   const selectedInvestmentPerformanceQuery = useInvestmentPerformance(
@@ -179,15 +159,6 @@ export default function Investments() {
 
     return {
       ...selectedInvestmentBase,
-      ...(selectedInvestmentSummary ? {
-        currentValue: selectedInvestmentSummary.currentValue,
-        currentValueSource: selectedInvestmentSummary.currentValueSource,
-        lastValuationAt: selectedInvestmentSummary.lastValuationAt,
-        totalContributed: selectedInvestmentSummary.totalContributed,
-        totalReceived: selectedInvestmentSummary.totalReceived,
-        gainLossAmount: selectedInvestmentSummary.gainLossAmount,
-        gainLossPercentage: selectedInvestmentSummary.gainLossPercentage,
-      } : {}),
       investmentEvents:
         selectedInvestmentEventsQuery.data ??
         selectedInvestmentBase.investmentEvents ??
@@ -266,10 +237,14 @@ export default function Investments() {
     [assetTypeConfigs],
   );
   const dashboardWidgets = dashboardAnalyticsQuery.data?.widgets;
-  const dashboardInvestments = (dashboardWidgets?.assets ?? []).map((investment) => ({
-    ...normalizeInvestmentForUi(investment, taxonomyNodes),
-    benefits: (investmentBenefitsData ?? []).filter((benefit) => String(benefit.investmentId) === String(investment.id)),
-  }));
+  const insurancePolicies = (dashboardWidgets?.insurancePosition.policies ?? []).map((investment) =>
+    normalizeInvestmentForUi(investment, taxonomyNodes));
+  const maturityInvestments = (dashboardWidgets?.maturityBenefitOutlook.investments ?? []).map((investment) =>
+    normalizeInvestmentForUi(investment, taxonomyNodes));
+  const paymentInvestments = (dashboardWidgets?.contributionSchedule.investments ?? []).map((investment) =>
+    normalizeInvestmentForUi(investment, taxonomyNodes));
+  const performanceInvestments = (dashboardWidgets?.assetTypePerformance.holdings ?? []).map((investment) =>
+    normalizeInvestmentForUi(investment, taxonomyNodes));
   const isFirstInvestmentSetup =
     investmentPagination.total === 0 && !hasInvestmentFilters;
   const portfolioPoints = (dashboardWidgets?.portfolioGrowth.order ?? []).map(
@@ -282,11 +257,11 @@ export default function Investments() {
     ...row,
     label: assetTypeLabelMap[row.key] || row.label || row.key,
   }));
-  const categoryPerformanceSubRows = (dashboardWidgets?.allocationMix.rows ?? []).map((row) => ({
+  const categoryPerformanceSubRows = (dashboardWidgets?.assetTypePerformance.categoryRows ?? []).map((row) => ({
     ...row,
     label: assetCategoryLabelMap[row.key] || row.label || row.key,
   }));
-  const holdingRows = getInvestmentHoldingPerformanceRows(dashboardInvestments, null);
+  const holdingRows = getInvestmentHoldingPerformanceRows(performanceInvestments, null);
   const categoryBreakdown = categoryPerformanceRows.map((row) => ({ key: row.key, label: row.label, value: row.invested, investmentIds: row.investmentIds, assetType: row.assetType }));
   const categorySubBreakdown = categoryPerformanceSubRows.map((row) => ({ key: row.key, label: row.label, value: row.invested, investmentIds: row.investmentIds, assetType: row.assetType, assetCategory: row.assetCategory ?? row.key }));
   const holdingContributionRows = holdingRows.map((row) => ({ key: row.key, label: row.label, value: row.invested, investmentIds: row.investmentIds, assetType: row.assetType, assetCategory: row.assetCategory }));
@@ -312,35 +287,12 @@ export default function Investments() {
     estimatedValue: point.valueSources?.derived ?? 0,
     investedOnlyValue: point.valueSources?.invested ?? 0,
   }));
-  const dashboardKpiWidgets = dashboardWidgets?.kpis;
-  const dashboardKpis = {
-    totalInvestments: dashboardInvestments.length,
-    totalContributions: Number(dashboardKpiWidgets?.totalContributions.value ?? 0),
-    totalInvested: Number(dashboardKpiWidgets?.totalContributions.investments ?? 0),
-    totalCurrentValue: Number(dashboardKpiWidgets?.currentPortfolioValue.investments ?? 0),
-    totalCurrentValueFromInsuranceSavings: Number(dashboardKpiWidgets?.currentPortfolioValue.insuranceSavings ?? 0),
-    totalReturn: Number(dashboardKpiWidgets?.currentPortfolioValue.returnAmount ?? 0),
-    returnPercentage: Number(dashboardKpiWidgets?.currentPortfolioValue.returnPercentage ?? 0),
-    upcomingMaturity: Number(dashboardKpiWidgets?.upcomingMaturity.investments ?? 0),
-    upcomingMaturityFromInsuranceSavings: Number(dashboardKpiWidgets?.upcomingMaturity.insuranceSavings ?? 0),
-    upcomingMaturityRecordedCount: dashboardKpiWidgets?.upcomingMaturity.recordedCount,
-    upcomingMaturityUnrecordedCount: dashboardKpiWidgets?.upcomingMaturity.unrecordedCount,
-    insuranceCover: Number(dashboardKpiWidgets?.insuranceCover.value ?? 0),
-    insuranceCoverProtection: Number(dashboardKpiWidgets?.insuranceCover.protection ?? 0),
-    insuranceCoverSavings: Number(dashboardKpiWidgets?.insuranceCover.savingsLinked ?? 0),
-    insuranceSavingsContribution: Number(dashboardKpiWidgets?.totalContributions.insuranceSavings ?? 0),
-    protectionExpenseTotal: Number(dashboardKpiWidgets?.insurancePremiumsPaid.protection ?? 0),
-  };
 
   const upcomingContributions = getInvestmentContributionViewItems(
-    (dashboardWidgets?.contributionSchedule.pendingPayments
-      ? dashboardInvestments.filter((investment) =>
-          dashboardWidgets.contributionSchedule.pendingPayments?.some(
-            (payment) => String(payment.investmentId) === String(investment.id),
-          ),
-        )
-      : dashboardWidgets?.upcomingContributions ?? []).map((item) =>
-      normalizeInvestmentForUi(item, taxonomyNodes),
+    paymentInvestments.filter((investment) =>
+      dashboardWidgets?.contributionSchedule.pendingPayments?.some(
+        (payment) => String(payment.investmentId) === String(investment.id),
+      ),
     ),
     formatDate,
   );
@@ -474,17 +426,18 @@ export default function Investments() {
   const renderDashboardView = () => (
     <InvestmentsDashboardView
       investments={summaryInvestments}
-      portfolioInvestments={dashboardInvestments}
+      insurancePolicies={insurancePolicies}
+      maturityInvestments={maturityInvestments}
+      paymentInvestments={paymentInvestments}
       analyticsLoading={dashboardAnalyticsQuery.isPending}
       analyticsError={dashboardAnalyticsQuery.error ? getRuntimeErrorMessage(dashboardAnalyticsQuery.error, 'Failed to load portfolio analytics') : ''}
-      benefitsLoading={investmentBenefitsQuery.isPending}
-      benefitsError={Boolean(investmentBenefitsQuery.error)}
+      benefitsLoading={dashboardAnalyticsQuery.isPending}
+      benefitsError={Boolean(dashboardAnalyticsQuery.error)}
       portfolioGrowthData={portfolioGrowthData}
       timeSeriesData={timeSeriesData}
       isDrillMode={Boolean(selectedYearForDrill)}
       onDrillYear={setSelectedYearForDrill}
       onResetDrill={() => setSelectedYearForDrill(null)}
-      dashboardKpis={dashboardKpis}
       lifetimePerformance={dashboardAnalyticsQuery.data?.lifetimePerformance}
       wealthGrowthBreakdown={dashboardWidgets?.wealthGrowthBreakdown}
       contributionSchedule={dashboardWidgets?.contributionSchedule}

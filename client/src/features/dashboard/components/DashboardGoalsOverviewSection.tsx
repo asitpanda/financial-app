@@ -2,32 +2,26 @@ import Icon from "@mdi/react";
 import { Alert, Button, ButtonBase, LinearProgress, Typography } from "@mui/material";
 import { SectionCard } from "../../../components/common";
 import { getIconPathByKey } from "../../../constants/categoryIcons";
-import type { GoalRecord } from "../../goals/goal.types";
+import type { DashboardAnalyticsResponse, DashboardGoalOverviewRow } from "../dashboard.types";
 import { alpha, useTheme } from "@mui/material/styles";
 import { useCurrencyFormatter } from "../../../utils/currency";
 import { useDateFormatter } from "../../../utils/date";
 
 interface DashboardGoalsOverviewSectionProps {
   height?: number;
-  goals: GoalRecord[];
-  visibleGoals: GoalRecord[];
-  activeGoalsCount: number;
+  overview?: DashboardAnalyticsResponse['widgets']['goalsOverview'];
   onViewAll: () => void;
   onCreateGoal: () => void;
-  onEditGoal: (goal: GoalRecord) => void;
+  onEditGoal: (goal: DashboardGoalOverviewRow) => void;
   unavailable?: boolean;
   loading?: boolean;
 }
 
 const DEFAULT_GOAL_ICON = "gift";
 
-const getGoalId = (goal: GoalRecord) => goal?._id || goal?.id;
-
 export default function DashboardGoalsOverviewSection({
   height,
-  goals,
-  visibleGoals,
-  activeGoalsCount,
+  overview,
   onViewAll,
   onCreateGoal,
   onEditGoal,
@@ -51,7 +45,7 @@ export default function DashboardGoalsOverviewSection({
           View All
         </Button>
       }
-      empty={!loading && !unavailable && goals.length === 0}
+      empty={!loading && !unavailable && overview?.totalCount === 0}
       emptyState={{
         title: "No goals yet",
         description:
@@ -61,17 +55,14 @@ export default function DashboardGoalsOverviewSection({
       }}
     >
       <div className="space-y-2">
-        {loading ? <Typography role="status" color="text.secondary">Loading goals...</Typography> : unavailable ? <Alert severity="error">Goals could not be loaded.</Alert> : null}
-        {(loading || unavailable ? [] : visibleGoals).map((goal) => {
-          const goalId = getGoalId(goal);
-          const target = goal.targetAmount;
-          const current = goal.currentAmount;
+        {loading ? <Typography role="status" color="text.secondary">Loading goals...</Typography> : unavailable || !overview ? <Alert severity="error">Goals could not be loaded.</Alert> : null}
+        {(loading || unavailable ? [] : overview?.rows ?? []).map((goal) => {
+          const goalId = goal.id;
+          const target = goal.target;
+          const current = goal.current;
           const knownTarget = target != null && Number.isFinite(target);
           const knownCurrent = current != null && Number.isFinite(current);
-          const progress =
-            knownTarget && knownCurrent && target > 0
-              ? Math.max(0, Math.min(100, Math.round((current / target) * 100)))
-              : null;
+          const progress = goal.progress;
           const goalColor = appTheme.palette.primary.main;
           const iconPath = getIconPathByKey(goal.icon || DEFAULT_GOAL_ICON);
 
@@ -136,7 +127,7 @@ export default function DashboardGoalsOverviewSection({
           );
         })}
 
-        {!loading && !unavailable && goals.length > 0 ? (
+        {!loading && !unavailable && overview && overview.totalCount > 0 ? (
           <div
             className="mt-2 flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-semibold"
             style={{
@@ -145,9 +136,9 @@ export default function DashboardGoalsOverviewSection({
             }}
           >
             <span style={{ color: appTheme.palette.success.main }}>
-              {activeGoalsCount} Active Goals
+              {overview.activeCount} Active Goals
             </span>
-            <span style={{ color: appTheme.palette.text.secondary }}>Of {goals.length}</span>
+            <span style={{ color: appTheme.palette.text.secondary }}>Of {overview.totalCount}</span>
           </div>
         ) : null}
       </div>

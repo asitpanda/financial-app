@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { INestApplication, ValidationPipe, BadRequestException } from '@nestjs/common';
+import { INestApplication, ValidationPipe, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +12,6 @@ const transactionsService = {
   recordContribution: vi.fn(),
   recordWithdrawal: vi.fn(),
   findPage: vi.fn(),
-  findAll: vi.fn(),
-  findByType: vi.fn(),
   findByDateRange: vi.fn(),
   findOne: vi.fn(),
   update: vi.fn(),
@@ -22,6 +20,7 @@ const transactionsService = {
 
 describe('Transactions API', () => {
   let app: INestApplication;
+  let authenticated = true;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -32,6 +31,7 @@ describe('Transactions API', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards({
       canActivate: (context) => {
+        if (!authenticated) throw new UnauthorizedException();
         context.switchToHttp().getRequest().user = { id: 7 };
         return true;
       },
@@ -48,6 +48,7 @@ describe('Transactions API', () => {
   });
 
   beforeEach(() => {
+    authenticated = true;
     vi.clearAllMocks();
     transactionsService.create.mockResolvedValue({ id: 19, type: 'EXPENSE', amount: 25 });
     transactionsService.recordContribution.mockResolvedValue({
@@ -61,11 +62,10 @@ describe('Transactions API', () => {
       message: 'Withdrawal recorded successfully',
     });
     transactionsService.findPage.mockResolvedValue({
-      data: [{ id: 19, type: 'EXPENSE' }],
-      pagination: { page: 2, limit: 10, total: 1, totalPages: 1 },
+      data: [{ id: 19, type: 'EXPENSE', amount: 25, date: new Date('2026-10-01'), debitAmount: null, creditAmount: null, balanceAfter: null }],
+      pagination: { page: 1, limit: 25, total: 1, totalPages: 1, hasNextPage: false },
+      summary: { totalIncome: 0, totalExpense: 25, net: -25, transactionCount: 1, openingBalance: null, moneyIn: null, moneyOut: null, closingBalance: null, multiCurrency: false },
     });
-    transactionsService.findAll.mockResolvedValue([{ id: 19, type: 'EXPENSE' }]);
-    transactionsService.findByType.mockResolvedValue([{ id: 19, type: 'EXPENSE' }]);
     transactionsService.findByDateRange.mockResolvedValue([{ id: 19, type: 'EXPENSE' }]);
     transactionsService.findOne.mockResolvedValue({ id: 19, type: 'EXPENSE' });
     transactionsService.update.mockResolvedValue({ id: 19, notes: 'Updated' });
@@ -77,43 +77,38 @@ describe('Transactions API', () => {
   });
 
   describe('GET /api/transactions', () => {
-    it('returns the authenticated user’s transactions when no type is selected', async () => {
+    it('uses bounded pagination defaults and serializes rows, metadata and summaries', async () => {
       const response = await request(app.getHttpServer()).get('/api/transactions');
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual([{ id: 19, type: 'EXPENSE' }]);
-      expect(transactionsService.findAll).toHaveBeenCalledWith(7);
-      expect(transactionsService.findByType).not.toHaveBeenCalled();
+      expect(response.body).toEqual({
+        data: [{ id: 19, type: 'EXPENSE', amount: 25, date: '2026-10-01T00:00:00.000Z', debitAmount: null, creditAmount: null, balanceAfter: null }],
+        pagination: { page: 1, limit: 25, total: 1, totalPages: 1, hasNextPage: false },
+        summary: { totalIncome: 0, totalExpense: 25, net: -25, transactionCount: 1, openingBalance: null, moneyIn: null, moneyOut: null, closingBalance: null, multiCurrency: false },
+      });
+      expect(transactionsService.findPage).toHaveBeenCalledWith(7, { page: 1, limit: 25 });
     });
 
     it('filters by a valid transaction type', async () => {
       const response = await request(app.getHttpServer()).get('/api/transactions?type=EXPENSE');
 
       expect(response.status).toBe(200);
-      expect(transactionsService.findByType).toHaveBeenCalledWith(7, 'EXPENSE');
-      expect(transactionsService.findAll).not.toHaveBeenCalled();
+      expect(transactionsService.findPage).toHaveBeenCalledWith(7, { page: 1, limit: 25, type: 'EXPENSE' });
     });
 
     it('rejects an unsupported transaction type', async () => {
       const response = await request(app.getHttpServer()).get('/api/transactions?type=UNKNOWN');
 
       expect(response.status).toBe(400);
-      expect(transactionsService.findAll).not.toHaveBeenCalled();
-      expect(transactionsService.findByType).not.toHaveBeenCalled();
+      expect(transactionsService.findPage).not.toHaveBeenCalled();
     });
-  });
 
-  describe('GET /api/transactions/list', () => {
     it('returns a page and forwards transformed filters for the authenticated user', async () => {
       const response = await request(app.getHttpServer()).get(
-        '/api/transactions/list?page=2&limit=10&accountId=9&type=EXPENSE&sortBy=amount&sortDirection=desc',
+        '/api/transactions?page=2&limit=10&accountId=9&type=EXPENSE&categoryId=5&fromDate=2026-10-01&toDate=2026-10-31&search=rent&sortBy=amount&sortDirection=desc',
       );
 
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({
-        data: [{ id: 19, type: 'EXPENSE' }],
-        pagination: { page: 2, limit: 10, total: 1, totalPages: 1 },
-      });
       expect(transactionsService.findPage).toHaveBeenCalledWith(
         7,
         expect.objectContaining({
@@ -121,10 +116,44 @@ describe('Transactions API', () => {
           limit: 10,
           accountId: 9,
           type: 'EXPENSE',
+          categoryId: 5,
+          fromDate: '2026-10-01',
+          toDate: '2026-10-31',
+          search: 'rent',
           sortBy: 'amount',
           sortDirection: 'desc',
         }),
       );
+    });
+
+    it.each([
+      'page=0', 'page=1.5', 'limit=101', 'limit=0',
+      'accountId=invalid', 'categoryId=-1', 'fromDate=invalid',
+      'sortBy=unsupported', 'sortDirection=up', 'userId=99',
+    ])('rejects invalid or unrecognized query values (%s)', async (query) => {
+      const response = await request(app.getHttpServer()).get(`/api/transactions?${query}`);
+
+      expect(response.status).toBe(400);
+      expect(transactionsService.findPage).not.toHaveBeenCalled();
+    });
+
+    it('rejects unauthenticated collection requests before reading transactions', async () => {
+      authenticated = false;
+      const response = await request(app.getHttpServer()).get('/api/transactions');
+
+      expect(response.status).toBe(401);
+      expect(transactionsService.findPage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /api/transactions/list', () => {
+    it('does not expose the removed list alias or execute a collection read', async () => {
+      const response = await request(app.getHttpServer()).get('/api/transactions/list');
+
+      // The remaining numeric ID route rejects "list" with ParseIntPipe.
+      expect(response.status).toBe(400);
+      expect(transactionsService.findPage).not.toHaveBeenCalled();
+      expect(transactionsService.findOne).not.toHaveBeenCalled();
     });
   });
 

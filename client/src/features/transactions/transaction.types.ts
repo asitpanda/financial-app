@@ -5,6 +5,9 @@ export interface Transaction {
   category?: string | null;
   categoryId?: string | number | null;
   categoryLabelSnapshot?: string;
+  categoryName?: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
   source?: string;
   sourceAccountId?: number | null;
   destinationAccountId?: number | null;

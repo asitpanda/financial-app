@@ -2,6 +2,7 @@ import { InvestmentEventType } from '@prisma/client';
 import type { CreateInvestmentDto } from './dto/create-investment.dto';
 import type { InvestmentActiveContributionPlanResponseDto } from './dto/investment-detail-response.dto';
 import type { ListQuery } from '../common/listing/listing.types';
+import type { InvestmentBenefitRecord } from '../investment-benefits/investment-benefit.types';
 
 export type AccountingTreatment = 'INVESTMENT' | 'INSURANCE_SAVINGS' | 'PROTECTION_EXPENSE';
 export type InvestmentListSortField =
@@ -141,6 +142,8 @@ export type InvestmentContributionScheduleProgress = {
 export type SummaryInvestment = InvestmentLike & {
   totalContributed?: number;
   totalReceived?: number;
+  premiumsPaid?: number;
+  benefits?: InvestmentBenefitRecord[];
   activeContributionPlan?: InvestmentActiveContributionPlanResponseDto | null;
   categoryKey?: string;
   gainLossAmount?: number | null;
@@ -154,7 +157,7 @@ export type ResolvedAnalyticsRecord = {
   accountingTreatment: AccountingTreatment;
   investedAmount: number;
   currentValue: number;
-  returnAmount: number;
+  returnAmount: number | null;
   timelineStartDate: Date;
   snapshots: SnapshotLike[];
   events?: EventLike[];

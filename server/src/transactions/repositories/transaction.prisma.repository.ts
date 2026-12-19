@@ -194,6 +194,7 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
         skip: getListOffset(query),
         take: query.limit,
         include: {
+          categoryRef: { select: { name: true, icon: true, color: true, userId: true } },
           linkedInvestmentEvents: {
             take: 1,
             where: { investment: { userId } },
@@ -209,12 +210,31 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
       this.prisma.transaction.count({ where }),
     ]);
 
+    const unresolvedLabels = [...new Set(transactions
+      .filter((transaction) => !transaction.categoryRef && transaction.categoryLabelSnapshot?.trim())
+      .map((transaction) => transaction.categoryLabelSnapshot!.trim()))];
+    const fallbackCategories = unresolvedLabels.length ? await this.prisma.category.findMany({
+      where: {
+        userId,
+        OR: unresolvedLabels.map((name) => ({ name: { equals: name, mode: 'insensitive' as const } })),
+      },
+      select: { name: true, icon: true, color: true },
+    }) : [];
+    const categoryByName = new Map(fallbackCategories.map((category) => [category.name.trim().toLowerCase(), category]));
+
     return {
-      items: transactions.map(({ linkedInvestmentEvents, ...transaction }) => ({
-        ...transaction,
-        investment: linkedInvestmentEvents[0]?.investment ?? null,
-        investmentEventType: linkedInvestmentEvents[0]?.eventType ?? null,
-      })),
+      items: transactions.map(({ linkedInvestmentEvents, categoryRef, ...transaction }) => {
+        const category = categoryRef?.userId === userId ? categoryRef
+          : !categoryRef ? categoryByName.get(transaction.categoryLabelSnapshot?.trim().toLowerCase() ?? '') : null;
+        return {
+          ...transaction,
+          categoryName: category?.name ?? null,
+          categoryIcon: category?.icon ?? null,
+          categoryColor: category?.color ?? null,
+          investment: linkedInvestmentEvents[0]?.investment ?? null,
+          investmentEventType: linkedInvestmentEvents[0]?.eventType ?? null,
+        };
+      }),
       total,
     };
   }

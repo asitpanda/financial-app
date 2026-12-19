@@ -3,9 +3,10 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../test/test-utils";
 import CategoryFormDrawer from "./CategoriesFormDrawer";
+import { useCategories } from "../useCategories";
 
 vi.mock("../useCategories", () => ({
-  useCategories: () => ({
+  useCategories: vi.fn(() => ({
     data: [
       {
         id: "existing-category",
@@ -16,11 +17,25 @@ vi.mock("../useCategories", () => ({
         updatedAt: "",
       },
     ],
-  }),
+  })),
 }));
 
 describe("CategoriesFormDrawer", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useCategories).mockReturnValue({ data: [{ id: "existing-category", name: "Groceries", type: "expense" }] } as never);
+  });
+
+  it("blocks submission when category validation resources fail and offers retry", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    vi.mocked(useCategories).mockReturnValue({ isError: true, data: undefined, refetch } as never);
+    renderWithProviders(<CategoryFormDrawer open onClose={vi.fn()} onSubmit={vi.fn()} />);
+    expect(screen.getByText("Categories could not be loaded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Retry categories" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
 
   it("submits trimmed values and resolves defaults for a new category", async () => {
     const user = userEvent.setup();

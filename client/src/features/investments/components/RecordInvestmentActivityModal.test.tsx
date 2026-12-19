@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   realizeInvestmentBenefit: vi.fn(),
   quickRealizeInvestmentBenefit: vi.fn(),
   skipContribution: vi.fn(),
-  getPage: vi.fn(),
+  getHistory: vi.fn(),
 }));
 
 vi.mock('../../goals/useGoals', () => ({
@@ -27,7 +27,7 @@ vi.mock('../../goals/useGoals', () => ({
 }));
 
 vi.mock('../../transactions/transactions.api', () => ({
-  default: { getPage: mocks.getPage },
+  default: { getHistory: mocks.getHistory },
 }));
 
 vi.mock('../hooks/useContributionPlans', () => ({
@@ -89,19 +89,48 @@ beforeEach(() => {
   mocks.realizeInvestmentBenefit.mockResolvedValue({});
   mocks.quickRealizeInvestmentBenefit.mockResolvedValue({});
   mocks.skipContribution.mockResolvedValue({});
-  mocks.getPage.mockResolvedValue({
-    data: [
+  mocks.getHistory.mockResolvedValue([
       { id: 50, type: 'TRANSFER', amount: 1500, date: '2026-11-05T00:00:00.000Z', sourceAccountId: 7, goalId: null, investment: null, notes: 'SSY Nov' },
       { id: 51, type: 'TRANSFER', amount: 900, date: '2026-11-06T00:00:00.000Z', sourceAccountId: 7, goalId: 5, investment: null },
       { id: 52, type: 'INVESTMENT', amount: 700, date: '2026-11-07T00:00:00.000Z', sourceAccountId: 7, goalId: null, investment: { id: 1, name: 'Other' } },
       { id: 53, type: 'INCOME', amount: 300, date: '2026-11-08T00:00:00.000Z', sourceAccountId: null, goalId: null, investment: null },
-    ],
-  });
+  ]);
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('RecordInvestmentActivityModal', () => {
+  it('offers older eligible payments after filtering the complete account history', async () => {
+    const user = userEvent.setup();
+    mocks.getHistory.mockResolvedValue([
+      ...Array.from({ length: 100 }, (_, id) => ({ id, type: 'INCOME', sourceAccountId: null })),
+      { id: 150, type: 'EXPENSE', sourceAccountId: 7, amount: 125, date: '2026-01-01', investment: null, notes: 'Older eligible payment' },
+    ]);
+    renderModal({ contributionPlan: undefined });
+
+    expect(mocks.getHistory).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));
+    fireEvent.mouseDown(screen.getByLabelText('Transaction'));
+    await user.click(await screen.findByRole('option', { name: /Older eligible payment/ }));
+    await user.click(screen.getByRole('button', { name: 'Record Contribution' }));
+
+    expect(mocks.getHistory).toHaveBeenCalledWith({ accountId: 7, sortBy: 'date', sortDirection: 'desc' });
+    expect(mocks.recordContribution).toHaveBeenCalledWith({
+      investmentId: 'investment-1', existingTransactionId: 150, notes: undefined,
+    });
+  });
+
+  it('distinguishes failed transaction-history loading from no eligible payments', async () => {
+    const user = userEvent.setup();
+    mocks.getHistory.mockRejectedValue(new Error('Offline'));
+    renderModal({ contributionPlan: undefined });
+    await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));
+
+    expect(await screen.findByText('Failed to load transaction history. Reopen this selection to retry.')).toBeInTheDocument();
+    expect(screen.queryByText(/No unlinked payments found/)).not.toBeInTheDocument();
+    expect(mocks.recordContribution).not.toHaveBeenCalled();
+  });
+
   it('renders the contribution context and rejects an empty amount', async () => {
     const user = userEvent.setup();
     renderModal({ contributionPlan: undefined });
@@ -164,7 +193,7 @@ describe('RecordInvestmentActivityModal', () => {
 
       expect(await screen.findByRole('option', { name: /SSY Nov/ })).toBeInTheDocument();
       expect(screen.getAllByRole('option')).toHaveLength(2);
-      expect(mocks.getPage).toHaveBeenCalledWith(expect.objectContaining({ accountId: 7 }));
+      expect(mocks.getHistory).toHaveBeenCalledWith(expect.objectContaining({ accountId: 7 }));
     });
 
     it('links the chosen transaction without sending amount or date and ignores the account balance', async () => {
@@ -200,7 +229,7 @@ describe('RecordInvestmentActivityModal', () => {
     });
 
     it('explains when no unlinked payment exists', async () => {
-      mocks.getPage.mockResolvedValue({ data: [] });
+      mocks.getHistory.mockResolvedValue([]);
       const user = userEvent.setup();
       renderModal({ contributionPlan: undefined });
       await user.click(screen.getByRole('button', { name: 'Link existing transaction' }));

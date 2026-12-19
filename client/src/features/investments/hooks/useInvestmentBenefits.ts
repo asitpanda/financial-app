@@ -16,13 +16,6 @@ const invalidateBenefitQueries = (
   queryClient.invalidateQueries({ queryKey: ['investment-events'] });
 };
 
-export const useInvestmentBenefits = (enabled = true) =>
-  useQuery({
-    queryKey: ['investment-benefits'],
-    queryFn: investmentBenefitsApi.getAll,
-    enabled,
-  });
-
 export const useInvestmentBenefitsByInvestment = (
   investmentId: string | number,
   enabled = true,

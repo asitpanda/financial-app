@@ -15,7 +15,7 @@ function createRepository() {
       groupBy: vi.fn(),
       aggregate: vi.fn(),
     },
-    category: { findFirst: vi.fn().mockResolvedValue({ id: 5 }) },
+    category: { findFirst: vi.fn().mockResolvedValue({ id: 5 }), findMany: vi.fn().mockResolvedValue([]) },
     goal: {
       findFirst: vi.fn().mockResolvedValue({ id: 4 }),
       update: vi.fn(),
@@ -113,6 +113,31 @@ describe('TransactionPrismaRepository', () => {
   });
 
   describe('findPage', () => {
+    it('preserves legacy snapshot-name color lookup with a bounded owner-scoped category read', async () => {
+      transaction.transaction.findMany.mockResolvedValue([transactionRow({ categoryLabelSnapshot: '  housing  ', categoryRef: null })]);
+      transaction.transaction.count.mockResolvedValue(1);
+      transaction.category.findMany.mockResolvedValue([{ name: 'Housing', color: 'saved-color', icon: 'home' }]);
+      const result = await repository.findPage(42, { page: 1, limit: 10 });
+      expect(result.items[0]).toMatchObject({ categoryLabelSnapshot: '  housing  ', categoryName: 'Housing', categoryIcon: 'home', categoryColor: 'saved-color' });
+      expect(transaction.category.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId: 42, OR: [{ name: { equals: 'housing', mode: 'insensitive' } }] },
+      }));
+    });
+    it('projects saved category presentation without changing the recorded label or exposing another tenant', async () => {
+      transaction.transaction.findMany.mockResolvedValue([
+        transactionRow({ categoryLabelSnapshot: 'Original', categoryRef: { name: 'Renamed', icon: 'home', color: 'saved-color', userId: 42 } }),
+        transactionRow({ id: 13, categoryRef: { name: 'Private', icon: 'cash', color: 'private-color', userId: 43 } }),
+        transactionRow({ id: 14, categoryRef: null }),
+      ]);
+      transaction.transaction.count.mockResolvedValue(3);
+      const result = await repository.findPage(42, { page: 1, limit: 10 });
+      expect(result.items).toMatchObject([
+        { categoryLabelSnapshot: 'Original', categoryName: 'Renamed', categoryIcon: 'home', categoryColor: 'saved-color' },
+        { categoryName: null, categoryIcon: null, categoryColor: null },
+        { categoryName: null, categoryIcon: null, categoryColor: null },
+      ]);
+      expect(result.items[0]).not.toHaveProperty('categoryRef');
+    });
     it('combines owner and requested filters, paginates, and maps investment context', async () => {
       const investment = { id: 7, name: 'Index fund', institutionName: 'Broker' };
       transaction.transaction.findMany.mockResolvedValue([

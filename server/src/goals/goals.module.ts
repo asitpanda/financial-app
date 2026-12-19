@@ -11,6 +11,7 @@ import { createProviderBackedBinding } from '../database/db-provider';
 @Module({
   imports: [ConfigModule, DatabaseModule],
   controllers: [GoalsController],
+  exports: [GoalsService],
   providers: [
     GoalPrismaRepository,
     GoalMockRepository,

@@ -129,6 +129,24 @@ describe('TransactionsService', () => {
     });
   });
 
+  describe('getFinancialMovementSummary', () => {
+    it('reads the user-scoped full ledger once and reuses supplied account evidence without page totals', async () => {
+      repository.findAll.mockResolvedValue([{ type: 'INVESTMENT', amount: 50, destinationAccountId: 1, date: new Date('2026-12-01') }]);
+      const result = await service.getFinancialMovementSummary(42, [{ id: 1, currency: 'INR' }] as never, new Date('2026-12-13'));
+      expect(result.thisMonth).toMatchObject({ investmentReceipts: 50, income: 0, count: 1, netCashMovement: 50 });
+      expect(repository.findAll).toHaveBeenCalledExactlyOnceWith(42);
+      expect(repository.findPage).not.toHaveBeenCalled();
+      expect(repository.getPeriodTypeTotals).not.toHaveBeenCalled();
+      expect(financialAccountsService.findAll).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed ledger read', async () => {
+      const failure = new Error('Ledger unavailable');
+      repository.findAll.mockRejectedValue(failure);
+      await expect(service.getFinancialMovementSummary(42, [], new Date())).rejects.toBe(failure);
+    });
+  });
+
   describe('findPage', () => {
     it('rejects an inverted date range before querying repositories', async () => {
       await expect(service.findPage(42, {

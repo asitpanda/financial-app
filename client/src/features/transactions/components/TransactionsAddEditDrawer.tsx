@@ -58,6 +58,7 @@ interface TransactionsAddEditDrawerProps {
   categories?: TransactionCategory[];
   goals?: DrawerGoalRecord[];
   investments?: InvestmentLinkOption[];
+  accounts?: AccountRecord[];
   initialValues?: DrawerInitialValues | null;
   title?: string;
   submitLabel?: string;
@@ -76,6 +77,7 @@ export default function TransactionsAddEditDrawer({
   categories = [],
   goals = [],
   investments = [],
+  accounts: suppliedAccounts,
   initialValues = null,
   title = "Add Transaction",
   submitLabel = "Save",
@@ -197,6 +199,13 @@ export default function TransactionsAddEditDrawer({
 
   useEffect(() => {
     if (!open) return;
+    if (suppliedAccounts) {
+      setSourceOptions(suppliedAccounts.map((account) => ({
+        value: String(account.id),
+        label: account.displayName || account.institutionName || account.name || "Unknown account",
+      })));
+      return;
+    }
 
     let active = true;
 
@@ -226,7 +235,7 @@ export default function TransactionsAddEditDrawer({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, suppliedAccounts]);
 
   useEffect(() => {
     if (!open) return;

@@ -3,10 +3,10 @@ import {
   mockInvestmentsStore,
   mockValuationSnapshotsStore,
 } from '../../mockdata/financial-state';
-import {
-  adjustRecordedValue,
-  summarizeInvestmentCashFlows,
-} from '../investment-cash-flow';
+import { BadRequestException } from '@nestjs/common';
+import { InvestmentCalculationEngine } from '../calculation/investment-calculation.engine';
+
+const calculationEngine = new InvestmentCalculationEngine();
 
 export function syncMockInvestmentDerivedValues(
   investmentId: number,
@@ -45,43 +45,27 @@ export function syncMockInvestmentDerivedValues(
         new Date(right.snapshotDate).getTime() -
           new Date(left.snapshotDate).getTime() || right.id - left.id,
     )[0];
-  const cash = summarizeInvestmentCashFlows(events, treatment);
-  const totalInvested =
-    treatment === 'PROTECTION_EXPENSE'
-      ? 0
-      : !events.length && !ledgerChanged
-        ? investment.totalInvested
-        : treatment === 'INSURANCE_SAVINGS'
-          ? cash.totalContributed
-          : cash.totalContributed - cash.totalWithdrawn;
-  const fallbackValue =
-    treatment === 'INVESTMENT'
-      ? Math.max(
-          0,
-          totalInvested + cash.retainedIncome - cash.totalBenefitsReceived,
-        )
-      : 0;
-  const value = snapshot
-    ? adjustRecordedValue(
-        snapshot.marketValue,
-        snapshot.snapshotDate,
-        asOf,
-        events,
-        treatment,
-      )
-    : null;
-  investment.totalInvested = totalInvested;
-  investment.currentValue =
-    treatment === 'PROTECTION_EXPENSE' ? 0 : (value?.value ?? fallbackValue);
-  investment.currentValueSource =
-    snapshot && treatment !== 'PROTECTION_EXPENSE'
-      ? value?.adjusted
-        ? 'estimated'
-        : 'valuation_snapshot'
-      : events.length
-        ? 'manual'
-        : null;
+  const position = calculationEngine.resolvePosition({
+    holding: {
+      accountingTreatment: treatment,
+      status: investment.status,
+      legacyNetInvested: events.length === 0 && !ledgerChanged ? investment.totalInvested : 0,
+      capitalHistoryComplete: true,
+    },
+    events,
+    snapshots: snapshot ? [snapshot] : [],
+  }, asOf);
+  if (position.valuation.value == null || position.flows.incompleteAmountCount > 0) {
+    throw new BadRequestException(`Investment ${investmentId}: derived values cannot be synchronized from incomplete financial evidence.`);
+  }
+  const snapshotBacked = position.valuation.basis === 'SNAPSHOT' || position.valuation.basis === 'SNAPSHOT_ADJUSTED';
+
+  investment.totalInvested = position.netInvested;
+  investment.currentValue = position.valuation.value;
+  investment.currentValueSource = snapshotBacked
+    ? position.valuation.basis === 'SNAPSHOT_ADJUSTED' ? 'estimated' : 'valuation_snapshot'
+    : events.length ? 'manual' : null;
   investment.lastValuationAt =
-    snapshot?.snapshotDate ?? events[0]?.eventDate ?? null;
-  investment.updatedAt = new Date();
+    position.valuation.snapshotDate ?? events[0]?.eventDate ?? null;
+  investment.updatedAt = asOf;
 }

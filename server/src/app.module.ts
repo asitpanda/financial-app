@@ -16,6 +16,7 @@ import { ValuationSnapshotsModule } from './valuation-snapshots/valuation-snapsh
 import { FinancialAccountsModule } from './financial-accounts/financial-accounts.module';
 import { LockerModule } from './locker/locker.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
     ValuationSnapshotsModule,
     FinancialAccountsModule,
     LockerModule,
+    DashboardModule,
   ],
   providers: [
     {

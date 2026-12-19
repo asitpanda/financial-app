@@ -3,35 +3,31 @@ import { useState } from 'react';
 import { SectionCard } from '../../../components/common';
 import EmptyState from '../../../components/common/EmptyState';
 import { useCurrencyFormatter } from '../../../utils/currency';
-import type { TransactionRecord } from '../../transactions/transaction.types';
-import type { DashboardAccountRecord } from '../dashboard.types';
-import { getDashboardFinancialMovementSummary, type DashboardMovementPeriod } from '../dashboard.selectors';
+import type { DashboardAnalyticsResponse, DashboardMovementPeriod } from '../dashboard.types';
 
 interface DashboardMonthlySummarySectionProps {
   height?: number;
-  transactions: TransactionRecord[];
-  accounts: DashboardAccountRecord[];
+  movements?: DashboardAnalyticsResponse['widgets']['financialMovementSummary'];
   unavailable?: boolean;
   loading?: boolean;
-  asOf?: Date;
-  timezone?: string;
   onOpenTransactions: () => void;
 }
 
 export default function DashboardMonthlySummarySection({
-  height, transactions, accounts, unavailable, loading, asOf, timezone, onOpenTransactions,
+  height, movements, unavailable, loading, onOpenTransactions,
 }: DashboardMonthlySummarySectionProps) {
   const [period, setPeriod] = useState<DashboardMovementPeriod>('thisMonth');
-  const summary = getDashboardFinancialMovementSummary(transactions, accounts, period, unavailable, asOf, timezone);
+  const summary = movements?.[period];
+  const unavailableReason = unavailable || !summary ? 'Financial movement data could not be loaded.' : summary.unavailableReason;
   const formatCurrency = useCurrencyFormatter();
-  const amount = (value: number | null) => value == null ? 'Unavailable' : formatCurrency(value, summary.currency);
-  const rows = [
+  const amount = (value: number | null) => value == null ? 'Unavailable' : formatCurrency(value, summary?.currency ?? undefined);
+  const rows = summary ? [
     { label: 'Income', value: summary.income },
     { label: 'Expenses', value: summary.expense },
     { label: 'Investment contributions / premiums', value: summary.investmentContributions },
     { label: 'Investment withdrawals / receipts', value: summary.investmentReceipts },
     { label: 'Internal transfers (excluded from net)', value: summary.internalTransfers },
-  ];
+  ] : [];
   return (
     <SectionCard height={height} title="Financial Movement Summary"
       contentSx={{ display: 'flex', flexDirection: 'column' }}
@@ -44,11 +40,11 @@ export default function DashboardMonthlySummarySection({
     >
       <Box sx={{ flex: '1 0 auto' }}>
       {loading ? <Typography role="status" color="text.secondary">Loading financial movements...</Typography>
-        : summary.unavailableReason ? <Alert severity="info">{summary.unavailableReason}</Alert>
-          : summary.transactionCount === 0 ? <EmptyState title="No financial movements" description="No recorded activity in this period." />
+        : unavailableReason ? <Alert severity="info">{unavailableReason}</Alert>
+          : summary!.count === 0 ? <EmptyState title="No financial movements" description="No recorded activity in this period." />
           : <Box>
             <Typography variant="caption" color="text.secondary">Net cash movement</Typography>
-            <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, color: summary.netCashMovement != null && summary.netCashMovement < 0 ? 'error.main' : 'text.primary' }}>{amount(summary.netCashMovement)}</Typography>
+            <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, color: summary!.netCashMovement != null && summary!.netCashMovement < 0 ? 'error.main' : 'text.primary' }}>{amount(summary!.netCashMovement)}</Typography>
             {rows.map((row) => <Box key={row.label} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1, py: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
               <Typography variant="body2" color="text.secondary">{row.label}</Typography>
               <Typography variant="body2" sx={{ fontWeight: 600, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{amount(row.value)}</Typography>
@@ -56,7 +52,7 @@ export default function DashboardMonthlySummarySection({
           </Box>}
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pt: 1, flexShrink: 0 }}>
-        {!loading && !summary.unavailableReason && summary.transactionCount > 0 ? <Typography variant="caption" color="text.secondary">{summary.transactionCount} recorded transactions</Typography> : null}
+        {!loading && !unavailableReason && summary && summary.count > 0 ? <Typography variant="caption" color="text.secondary">{summary.count} recorded transactions</Typography> : null}
         <Button size="small" onClick={onOpenTransactions} sx={{ ml: 'auto', flexShrink: 0 }}>View Transactions</Button>
       </Box>
     </SectionCard>

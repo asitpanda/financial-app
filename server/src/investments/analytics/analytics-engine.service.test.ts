@@ -4,10 +4,34 @@ import type { InvestmentEventsService } from '../../investment-events/investment
 import type { ValuationSnapshotsService } from '../../valuation-snapshots/valuation-snapshots.service';
 import type { EventLike, SnapshotLike, SummaryInvestment } from '../investment.types';
 import { AnalyticsEngineService } from './analytics-engine.service';
+import type { InvestmentPositionResolver } from './analytics-engine.service';
 import type { AnalyticsFacts, AnalyticsQuery } from './analytics.types';
+import { InvestmentCalculationEngine } from '../calculation/investment-calculation.engine';
 
 function createService() {
-  return new AnalyticsEngineService({} as never, {} as never);
+  const service = new AnalyticsEngineService({} as never, {} as never);
+  const engine = new InvestmentCalculationEngine();
+  const resolvePosition: InvestmentPositionResolver = (holding, snapshots, asOf, events) =>
+    engine.resolvePosition({
+      holding: {
+        accountingTreatment: holding.accountingTreatment,
+        status: holding.status,
+        closedAt: holding.closedAt,
+        legacyNetInvested: holding.startDate && new Date(holding.startDate) <= asOf ? Number(holding.totalInvested ?? 0) : 0,
+      },
+      events, snapshots,
+    }, asOf);
+  const calculate = service.calculate.bind(service);
+  const calculateWealthGrowth = service.calculateWealthGrowth.bind(service);
+  const calculateRecordedWealthHistory = service.calculateRecordedWealthHistory.bind(service);
+  return Object.assign(service, {
+    calculate: (query: AnalyticsQuery, facts: AnalyticsFacts, resolver = resolvePosition) =>
+      calculate(query, facts, resolver),
+    calculateWealthGrowth: (facts: AnalyticsFacts, asOf: Date, resolver = resolvePosition) =>
+      calculateWealthGrowth(facts, asOf, resolver),
+    calculateRecordedWealthHistory: (facts: AnalyticsFacts, dates: Date[], asOf: Date, resolver = resolvePosition) =>
+      calculateRecordedWealthHistory(facts, dates, asOf, resolver),
+  });
 }
 
 function event(overrides: Partial<EventLike> = {}): EventLike {
@@ -267,44 +291,19 @@ describe('AnalyticsEngineService', () => {
     });
   });
 
-  describe('resolveInvestmentPortfolioValue', () => {
-    it.each(['INVESTMENT', 'INSURANCE_SAVINGS'] as const)('uses recorded funding less actual receipts for %s without a snapshot', (accountingTreatment) => {
-      const result = createService().resolveInvestmentPortfolioValue(investment({ accountingTreatment, currentValue: 999999 }), [], new Date('2026-01-31'), [
-        event({ eventType: accountingTreatment === 'INSURANCE_SAVINGS' ? InvestmentEventType.PREMIUM : InvestmentEventType.CONTRIBUTION, amount: 400000 }),
-        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 200000 }),
-        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 50000 }),
-      ]);
-      expect(result).toEqual({ value: 200000, source: 'estimated' });
-    });
-
-    it.each([250000, 0])('prefers the latest valid recorded snapshot including %s', (marketValue) => {
-      const result = createService().resolveInvestmentPortfolioValue(investment({ accountingTreatment: 'INSURANCE_SAVINGS' }), [
-        snapshot({ id: 1, snapshotDate: '2026-01-15', marketValue: 100 }),
-        snapshot({ id: 2, snapshotDate: '2026-01-15', marketValue }),
-        snapshot({ id: 3, snapshotDate: '2026-01-20', marketValue: -1 }),
-        snapshot({ id: 4, snapshotDate: '2026-02-01', marketValue: 999999 }),
-      ], new Date('2026-01-31'), [event({ eventType: InvestmentEventType.PREMIUM, amount: 400000 })]);
-      expect(result).toEqual({ value: marketValue, source: 'snapshot' });
-    });
-
-    it('ignores future and unconfirmed receipts and floors exhausted funding at zero', () => {
-      const holding = investment();
-      const events = [event(), event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 20 }),
-        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 500, status: 'PENDING' }),
-        event({ eventType: InvestmentEventType.BENEFIT_RECEIPT, amount: 500, eventDate: '2026-02-01' })];
-      expect(createService().resolveInvestmentPortfolioValue(holding, [], new Date('2026-01-31'), events)).toEqual({ value: 80, source: 'estimated' });
-      expect(createService().resolveInvestmentPortfolioValue(holding, [], new Date('2026-02-02'), events)).toEqual({ value: 0, source: 'estimated' });
-    });
-
-    it.each([
-      { accountingTreatment: 'PROTECTION_EXPENSE' as const },
-      { status: 'closed', closedAt: new Date('2026-01-15') },
-    ])('excludes protection or settled wealth even with a snapshot: %j', (overrides) => {
-      expect(createService().resolveInvestmentPortfolioValue(investment(overrides), [snapshot()], new Date('2026-01-31'), [event()])).toEqual({ value: 0, source: 'estimated' });
-    });
-  });
-
   describe('calculate', () => {
+    it('uses engine positions including opening retained income for portfolio performance', async () => {
+      const service = createService();
+      const history: AnalyticsFacts = {
+        investments: [investment()], snapshots: [],
+        events: [event(), event({ eventType: InvestmentEventType.OPENING_INCOME_CREDIT, amount: 20 })],
+      };
+
+      const [point] = await service.calculate(query(), history);
+
+      expect(point.state).toMatchObject({ cumulativeInvested: 100, portfolioValue: 120, returnAmount: 20 });
+      expect(point.breakdown.returns).toEqual({ EQUITY: 20 });
+    });
     it.each([null, 90, 0])('preserves savings capital and receipts independently of policy valuation %s', async (policyValue) => {
       const [point] = await createService().calculate(query(), {
         investments: [
@@ -632,156 +631,4 @@ describe('AnalyticsEngineService', () => {
     });
   });
 
-  describe('resolveInvestmentValueAtDate', () => {
-    const pointDate = new Date('2026-01-31T23:59:59.999Z');
-
-    it('selects the latest eligible snapshot over events and stored valuations without reordering inputs', () => {
-      const snapshots = [
-        snapshot({ id: 1, marketValue: 110, snapshotDate: '2026-01-10T00:00:00.000Z' }),
-        snapshot({ id: 2, marketValue: 999, snapshotDate: '2026-02-01T00:00:00.000Z' }),
-        snapshot({ id: 3, marketValue: 130 }),
-        snapshot({ id: 4, marketValue: 999, snapshotDate: null }),
-        snapshot({ id: 5, marketValue: 120, snapshotDate: '2026-01-20T00:00:00.000Z' }),
-      ];
-
-      expect(createService().resolveInvestmentValueAtDate(
-        investment({ lastValuationAt: new Date('2026-01-20T00:00:00.000Z'), currentValue: 500 }), snapshots, pointDate, [event({ amount: 300 })],
-      )).toEqual({ value: 130, source: 'snapshot' });
-      expect(snapshots.map((entry) => entry.id)).toEqual([1, 2, 3, 4, 5]);
-    });
-
-    it.each([null, undefined, 0])('preserves a zero snapshot value when the market value is %s', (marketValue) => {
-      expect(createService().resolveInvestmentValueAtDate(investment(), [snapshot({ marketValue })], pointDate, [event()]))
-        .toEqual({ value: 0, source: 'snapshot' });
-    });
-
-    it('derives historical value only from confirmed dated events at or before the cutoff', () => {
-      expect(createService().resolveInvestmentValueAtDate(investment({ currentValue: 999 }), [], pointDate, [
-        event({ amount: 100 }),
-        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 15, eventDate: pointDate }),
-        event({ amount: 999, eventDate: '2026-02-01T00:00:00.000Z' }),
-        event({ amount: 999, eventDate: null }),
-        event({ amount: 999, status: 'PENDING' }),
-      ])).toEqual({ value: 115, source: 'manual' });
-    });
-
-    it('does not estimate insurance savings from premium payments', () => {
-      expect(createService().resolveInvestmentValueAtDate(investment({ accountingTreatment: 'INSURANCE_SAVINGS' }), [], pointDate, [
-        event({ eventType: InvestmentEventType.PREMIUM, amount: 500 }),
-      ])).toEqual({ value: 0, source: 'manual' });
-    });
-
-    it.each([0, 125])('uses an available stored valuation of %s at the cutoff when no event valuation exists', (currentValue) => {
-      expect(createService().resolveInvestmentValueAtDate(investment({ lastValuationAt: pointDate, currentValue }), undefined, pointDate))
-        .toEqual({ value: currentValue, source: 'estimated' });
-    });
-
-    it.each([
-      { lastValuationAt: null, currentValue: 999 },
-      { lastValuationAt: new Date('2026-02-01T00:00:00.000Z'), currentValue: 999 },
-      { lastValuationAt: pointDate, currentValue: undefined },
-    ])('falls back to invested principal when the stored valuation is unavailable: %j', (overrides) => {
-      expect(createService().resolveInvestmentValueAtDate(investment({ ...overrides, startDate: pointDate }), [], pointDate))
-        .toEqual({ value: 100, source: 'invested' });
-    });
-
-    it.each([
-      { startDate: null },
-      { startDate: new Date('2026-02-01T00:00:00.000Z') },
-      { totalInvested: undefined },
-    ])('returns zero without eligible invested principal: %j', (overrides) => {
-      expect(createService().resolveInvestmentValueAtDate(investment(overrides), [], pointDate))
-        .toEqual({ value: 0, source: 'invested' });
-    });
-  });
-
-  describe('deriveEventValuation', () => {
-    it('derives invested principal and current value from confirmed activity', () => {
-      const valuation = createService().deriveEventValuation([
-        event({ amount: 1000 }),
-        event({ eventType: InvestmentEventType.OPENING_BALANCE, amount: 200 }),
-        event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 250 }),
-        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 30 }),
-        event({
-          eventType: InvestmentEventType.OPENING_INCOME_CREDIT,
-          eventDate: new Date('2026-02-01T00:00:00.000Z'),
-          amount: 10,
-        }),
-        event({ status: 'PENDING', amount: 5000 }),
-      ]);
-
-      expect(valuation).toMatchObject({
-        totalInvested: 950,
-        currentValue: 990,
-        currentValueSource: 'manual',
-      });
-      expect(valuation?.lastValuationAt).toEqual(new Date('2026-02-01T00:00:00.000Z'));
-    });
-
-    it('treats insurance-savings premiums as invested principal without estimating a value', () => {
-      const valuation = createService().deriveEventValuation(
-        [
-          event({ eventType: InvestmentEventType.PREMIUM, amount: 500 }),
-          event({ eventType: InvestmentEventType.CONTRIBUTION, amount: 100 }),
-          event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 50 }),
-          event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 25 }),
-        ],
-        'INSURANCE_SAVINGS',
-      );
-
-      expect(valuation).toMatchObject({
-        totalInvested: 600,
-        currentValue: 0,
-        currentValueSource: 'manual',
-      });
-    });
-
-    it('returns no valuation when there are no confirmed events or the treatment is protection expense', () => {
-      expect(createService().deriveEventValuation([event({ status: 'PENDING' })])).toBeNull();
-      expect(
-        createService().deriveEventValuation([event()], 'PROTECTION_EXPENSE'),
-      ).toBeNull();
-    });
-
-    it('returns no valuation for omitted events or missing confirmation statuses', () => {
-      expect(createService().deriveEventValuation()).toBeNull();
-      expect(createService().deriveEventValuation([event({ status: null }), event({ status: undefined })])).toBeNull();
-    });
-
-    it('accepts case-insensitive confirmation and preserves exact fractional cash-flow relationships', () => {
-      expect(createService().deriveEventValuation([
-        event({ status: 'confirmed', amount: 100.25 }),
-        event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 20.5 }),
-        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: 0.75 }),
-        event({ eventType: InvestmentEventType.PREMIUM, amount: 999 }),
-      ])).toMatchObject({ totalInvested: 79.75, currentValue: 80.5 });
-    });
-
-    it('preserves negative net principal and current value when withdrawals exceed contributions', () => {
-      expect(createService().deriveEventValuation([
-        event({ amount: 20 }), event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: 50 }),
-      ])).toMatchObject({ totalInvested: -30, currentValue: -30 });
-    });
-
-    it.each(['INVESTMENT', 'INSURANCE_SAVINGS'] as const)('handles undated activity and missing amounts for %s', (treatment) => {
-      expect(createService().deriveEventValuation([
-        event({ amount: null, eventDate: null }),
-        event({ eventType: InvestmentEventType.WITHDRAWAL_PRINCIPAL, amount: undefined, eventDate: undefined }),
-        event({ eventType: InvestmentEventType.INCOME_CREDIT, amount: null, eventDate: null }),
-      ], treatment)).toEqual({ totalInvested: 0, currentValue: 0, currentValueSource: 'manual', lastValuationAt: null });
-    });
-
-    it.each(['INVESTMENT', 'INSURANCE_SAVINGS'] as const)('finds the latest confirmed date without mutating input order for %s', (treatment) => {
-      const events = [
-        event({ id: 1, eventDate: '2026-01-01T00:00:00.000Z' }),
-        event({ id: 2, eventDate: '2026-03-01T00:00:00.000Z' }),
-        event({ id: 3, eventDate: null }),
-        event({ id: 4, eventDate: '2026-02-01T00:00:00.000Z' }),
-        event({ id: 5, status: 'PENDING', eventDate: '2026-04-01T00:00:00.000Z' }),
-      ];
-
-      expect(createService().deriveEventValuation(events, treatment)?.lastValuationAt).toBe('2026-03-01T00:00:00.000Z');
-      expect(events.map((entry) => entry.id)).toEqual([1, 2, 3, 4, 5]);
-    });
-  });
 });

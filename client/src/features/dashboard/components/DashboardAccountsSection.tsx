@@ -6,13 +6,15 @@ import { useCurrencyFormatter } from "../../../utils/currency";
 interface DashboardAccountsSectionProps {
   accountOverviewRows: DashboardAccountOverviewRow[];
   unavailable?: boolean;
+  loading?: boolean;
   onAddAccount: () => void;
-  onEditAccount: (accountName: string) => void;
+  onEditAccount: (accountId: string | number) => void;
 }
 
 export default function DashboardAccountsSection({
   accountOverviewRows,
   unavailable = false,
+  loading = false,
   onAddAccount,
   onEditAccount,
 }: DashboardAccountsSectionProps) {
@@ -25,7 +27,7 @@ export default function DashboardAccountsSection({
       action={
         <Button size="small" onClick={onAddAccount}>Add Account</Button>
       }
-      empty={!unavailable && accountOverviewRows.length === 0}
+      empty={!loading && !unavailable && accountOverviewRows.length === 0}
       emptyState={{
         title: "No active accounts",
         description: "No available cash accounts to display.",
@@ -33,19 +35,19 @@ export default function DashboardAccountsSection({
         onAction: onAddAccount,
       }}
     >
-      {unavailable ? <Alert severity="error">Account balances could not be loaded.</Alert> : (
+      {loading ? <Typography role="status" color="text.secondary">Loading accounts...</Typography> : unavailable ? <Alert severity="error">Account balances could not be loaded.</Alert> : (
         <Box sx={{ display: 'flex', flexDirection: 'column' }}>
           {accountOverviewRows.map((account) => (
             <ButtonBase
               key={account.id ?? account.name}
-              onClick={() => onEditAccount(account.name)}
+              onClick={() => onEditAccount(account.id)}
               aria-label={`Edit ${account.name}`}
               sx={{ display: 'block', width: '100%', textAlign: 'left', py: 1.25, px: 0.5, borderRadius: 0.5, '&:hover, &.Mui-focusVisible': { bgcolor: 'action.hover' } }}
             >
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1.5 }}>
                 <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere', fontWeight: 600 }}>{account.name}</Typography>
-                <Typography variant="body2" sx={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: account.balance < 0 ? 'error.main' : 'text.primary' }}>
-                  {Number.isFinite(account.balance) && account.currency ? formatCurrency(account.balance, account.currency) : 'Unavailable'}
+                <Typography variant="body2" sx={{ flexShrink: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: account.balance != null && account.balance < 0 ? 'error.main' : 'text.primary' }}>
+                  {account.balance != null && Number.isFinite(account.balance) && account.currency ? formatCurrency(account.balance, account.currency) : 'Unavailable'}
                 </Typography>
               </Box>
               {account.percentage != null ? (

@@ -14,8 +14,7 @@ const createDashboardProps = (onCreateInvestment = vi.fn()) => ({
   isDrillMode: false,
   onDrillYear: vi.fn(),
   onResetDrill: vi.fn(),
-  dashboardKpis: {} as never,
-  lifetimePerformance: [],
+  lifetimePerformance: null,
   contributionSchedule: {
     month: "2026-12",
     scheduled: 0,
@@ -53,23 +52,7 @@ const createDashboardProps = (onCreateInvestment = vi.fn()) => ({
 
 const createPopulatedDashboardProps = () => ({
   ...createDashboardProps(),
-  dashboardKpis: {
-    totalInvestments: 1,
-    totalContributions: 0,
-    totalInvested: 0,
-    totalCurrentValue: 0,
-    totalReturn: 0,
-    returnPercentage: 0,
-    totalCurrentValueFromInsuranceSavings: 0,
-    upcomingMaturity: 0,
-    upcomingMaturityFromInsuranceSavings: 0,
-    insuranceCover: 0,
-    insuranceCoverProtection: 0,
-    insuranceCoverSavings: 0,
-    insuranceSavingsContribution: 0,
-    protectionExpenseTotal: 0,
-  } as never,
-  lifetimePerformance: [{
+  lifetimePerformance: {
     currency: "INR",
     scope: "recorded_history" as const,
     historyQuality: "partial" as const,
@@ -81,7 +64,7 @@ const createPopulatedDashboardProps = () => ({
     profitLoss: 200,
     returnPercentage: 20,
     unresolvedInvestmentIds: [],
-  }],
+  },
 });
 
 describe("InvestmentsDashboardView", () => {
@@ -232,12 +215,12 @@ describe("InvestmentsDashboardView", () => {
       <InvestmentsDashboardView
         {...props}
         investments={[{ id: "investment-1", name: "Index Fund" } as never]}
-        lifetimePerformance={[{
-          ...props.lifetimePerformance[0],
+        lifetimePerformance={{
+          ...props.lifetimePerformance,
           profitLoss: null,
           returnPercentage: null,
           unresolvedInvestmentIds: ids,
-        }]}
+        }}
       />,
     );
 
@@ -274,7 +257,7 @@ describe("InvestmentsDashboardView", () => {
     const props = createPopulatedDashboardProps();
     renderWithProviders(<InvestmentsDashboardView
       {...props}
-      lifetimePerformance={[{ ...props.lifetimePerformance[0], profitLoss, returnPercentage }]}
+      lifetimePerformance={{ ...props.lifetimePerformance, profitLoss, returnPercentage }}
     />);
     const card = screen.getByText("Overall P/L").closest(".MuiPaper-root")!;
     expect(card).toHaveTextContent(`${profitLoss >= 0 ? "+" : ""}${profitLoss}`);
@@ -288,7 +271,7 @@ describe("InvestmentsDashboardView", () => {
     renderWithProviders(<InvestmentsDashboardView
       {...props}
       investments={[{ id: 1, name: "Savings policy" } as never]}
-      lifetimePerformance={[{ ...props.lifetimePerformance[0], totalContributed: 180, totalReceived: 10, currentValue: 170, profitLoss: 0, returnPercentage: 0, unresolvedInvestmentIds: [] }]}
+      lifetimePerformance={{ ...props.lifetimePerformance, totalContributed: 180, totalReceived: 10, currentValue: 170, profitLoss: 0, returnPercentage: 0, unresolvedInvestmentIds: [] }}
       wealthGrowthBreakdown={[{
         key: "since-onboarding", label: "Since Onboarding", from: "2026-01-01", to: "2026-12-13", currency: "INR",
         openingWealth: 100, newlyOnboardedWealth: 0, contributions: 80, receipts: 10, currentWealth: 170,
@@ -379,6 +362,7 @@ describe("InvestmentsDashboardView", () => {
       <InvestmentsDashboardView
         {...props}
         investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        paymentInvestments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
         contributionSchedule={{
           ...props.contributionSchedule,
           scheduled: 550,
@@ -433,6 +417,7 @@ describe("InvestmentsDashboardView", () => {
       <InvestmentsDashboardView
         {...props}
         investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        paymentInvestments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
         contributionSchedule={{
           ...props.contributionSchedule,
           scheduled: 250,
@@ -463,6 +448,7 @@ describe("InvestmentsDashboardView", () => {
       <InvestmentsDashboardView
         {...props}
         investments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
+        paymentInvestments={[{ id: 1, name: "Monthly Fund", status: "active" } as never]}
         contributionSchedule={{ ...props.contributionSchedule, nextMonthPayments: [] }}
       />,
     );
@@ -524,23 +510,8 @@ describe("InvestmentsDashboardView", () => {
         <InvestmentsDashboardView
           {...createDashboardProps()}
           investments={[investment as never]}
+          paymentInvestments={[investment as never]}
           pagination={{ page: 1, limit: 20, total: 1, totalPages: 1, hasNextPage: false }}
-          dashboardKpis={{
-            totalInvestments: 1,
-            totalContributions: 1000,
-            totalInvested: 1000,
-            totalCurrentValue: 1200,
-            totalReturn: 200,
-            returnPercentage: 20,
-            totalCurrentValueFromInsuranceSavings: 0,
-            upcomingMaturity: 0,
-            upcomingMaturityFromInsuranceSavings: 0,
-            insuranceCover: 0,
-            insuranceCoverProtection: 0,
-            insuranceCoverSavings: 0,
-            insuranceSavingsContribution: 0,
-            protectionExpenseTotal: 0,
-          }}
           lifetimePerformance={createPopulatedDashboardProps().lifetimePerformance}
           contributionSchedule={{
             month: "2026-12",

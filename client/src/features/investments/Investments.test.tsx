@@ -38,10 +38,10 @@ const mocks = vi.hoisted(() => ({
   dashboard: {
     loading: false,
     error: null as Error | null,
-  },
-  benefits: {
-    loading: false,
-    error: null as Error | null,
+    maturityInvestments: [] as Array<Record<string, unknown>>,
+    insurancePolicies: [] as Array<Record<string, unknown>>,
+    paymentInvestments: [] as Array<Record<string, unknown>>,
+    performanceHoldings: [] as Array<Record<string, unknown>>,
   },
   investment: {
     data: null as Record<string, unknown> | null,
@@ -77,21 +77,12 @@ vi.mock("./hooks/useInvestments", () => ({
     data: {
       responseContext: { currency: "INR" },
       widgets: {
+        maturityBenefitOutlook: { investments: mocks.dashboard.maturityInvestments },
+        insurancePosition: { policies: mocks.dashboard.insurancePolicies },
+        contributionSchedule: { investments: mocks.dashboard.paymentInvestments, pendingPayments: [] },
         portfolioGrowth: { order: [], byKey: {} },
         capitalDeployment: { order: [], byKey: {} },
-        assetTypePerformance: { rows: [] },
-        allocationMix: { rows: [] },
-        kpis: {
-          totalContributions: {},
-          currentPortfolioValue: {},
-          upcomingMaturity: {},
-          insuranceCover: {},
-          insurancePremiumsPaid: {},
-        },
-        sourceOfValue: {},
-        topHoldings: [],
-        recentlyAdded: [],
-        upcomingContributions: [],
+        assetTypePerformance: { rows: [], categoryRows: [], holdings: mocks.dashboard.performanceHoldings },
       },
     },
     isLoading: mocks.dashboard.loading,
@@ -104,15 +95,6 @@ vi.mock("./hooks/useInvestments", () => ({
   useInvestmentSnapshotsByInvestment: () => ({ data: mocks.investment.snapshots }),
   useSaveInvestment: () => ({ mutateAsync: mocks.save }),
   useRemoveInvestment: () => ({ mutateAsync: mocks.remove }),
-}));
-
-vi.mock("./hooks/useInvestmentBenefits", () => ({
-  useInvestmentBenefits: () => ({
-    data: [],
-    isLoading: mocks.benefits.loading,
-    isPending: mocks.benefits.loading,
-    error: mocks.benefits.error,
-  }),
 }));
 
 vi.mock("./hooks/useInvestmentAssetTaxonomy", () => ({
@@ -140,6 +122,7 @@ vi.mock("./components/investmentsTableColumns", () => ({
       field: "actions",
       renderCell: ({ row }: { row: Record<string, unknown> }) => (
         <>
+          <span aria-label="Grid current value">{String(row.currentValue)}</span>
           <button type="button" onClick={() => onView(row)}>
             View Growth Fund
           </button>
@@ -462,8 +445,10 @@ const resetMocks = () => {
   mocks.reference.reload.mockReset();
   mocks.dashboard.loading = false;
   mocks.dashboard.error = null;
-  mocks.benefits.loading = false;
-  mocks.benefits.error = null;
+  mocks.dashboard.maturityInvestments = [];
+  mocks.dashboard.insurancePolicies = [];
+  mocks.dashboard.paymentInvestments = [];
+  mocks.dashboard.performanceHoldings = [];
   mocks.investment.data = null;
   mocks.investment.events = [];
   mocks.investment.snapshots = [];
@@ -503,10 +488,39 @@ describe("Investments", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("renders expected benefits only from the maturity outlook widget payload", () => {
+    mocks.summary.investments = [investment];
+    const benefitDate = new Date();
+    benefitDate.setDate(benefitDate.getDate() + 1);
+    const benefits = [{
+      id: "benefit-1",
+      investmentId: investment.id,
+      benefitType: "MATURITY",
+      status: "EXPECTED",
+      amount: 4321,
+      benefitDate: benefitDate.toISOString(),
+    }];
+    mocks.dashboard.maturityInvestments = [{ ...investment, benefits }];
+
+    renderWithProviders(<Investments />);
+
+    expect(screen.getByText("Maturity & Benefit Outlook")).toBeInTheDocument();
+    expect(screen.getAllByText(/4,321/).length).toBeGreaterThan(0);
+  });
+
+  it.each([null, new Error("Analytics unavailable")])("keeps grid financial values from the paginated API when dashboard error is %s", (dashboardError) => {
+    mocks.summary.investments = [investment];
+    mocks.dashboard.performanceHoldings = [{ ...investment, currentValue: 9999 }];
+    mocks.dashboard.error = dashboardError;
+
+    renderWithProviders(<Investments />);
+
+    expect(screen.getByLabelText("Grid current value")).toHaveTextContent("1000");
+  });
+
   it.each([
     ["reference data", () => (mocks.reference.loading = true)],
     ["dashboard analytics", () => (mocks.dashboard.loading = true)],
-    ["investment benefits", () => (mocks.benefits.loading = true)],
   ])("keeps the investment list available while %s is being fetched", (_source, setLoading) => {
     setLoading();
     mocks.summary.investments = [investment];
@@ -520,7 +534,6 @@ describe("Investments", () => {
   it.each([
     ["investment summary", () => (mocks.summary.error = new Error("Unavailable")), "Failed to load investments"],
     ["reference data", () => (mocks.reference.error = new Error("Unavailable")), "Failed to load investment reference data"],
-    ["investment benefits", () => (mocks.benefits.error = new Error("Unavailable")), "Failed to load investment benefits"],
     ["dashboard analytics", () => (mocks.dashboard.error = new Error("Unavailable")), "Failed to load investment dashboard"],
   ])("shows the appropriate error when %s fails", (_source, setError, message) => {
     setError();

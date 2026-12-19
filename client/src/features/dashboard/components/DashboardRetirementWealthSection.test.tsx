@@ -96,9 +96,17 @@ describe('DashboardRetirementWealthSection', () => {
   });
 
   it('preserves zero corpus and invested capital without inventing a return', () => {
-    renderCard({ bucket: { ...retirementBucket, currentValue: 0, invested: 0, returnAmount: 0, returnPercentage: 0 } });
+    renderCard({ bucket: { ...retirementBucket, currentValue: 0, invested: 0, returnAmount: 0, returnPercentage: null } });
     expect(screen.getAllByText('₹0')).toHaveLength(2);
     expect(screen.getByText('₹0 (Return unavailable)')).toBeInTheDocument();
+  });
+
+  it('keeps corpus visible when the server reports unavailable performance', () => {
+    renderCard({ bucket: { ...retirementBucket, returnAmount: null, returnPercentage: null } });
+    expect(screen.getByText('₹110')).toBeInTheDocument();
+    expect(screen.getByText('₹100')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable (Return unavailable)')).toBeInTheDocument();
+    expect(screen.queryByText('+₹0 (0.0%)')).not.toBeInTheDocument();
   });
 
   it('keeps missing monetary values unavailable instead of displaying zero', () => {

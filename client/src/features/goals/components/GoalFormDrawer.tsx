@@ -60,6 +60,7 @@ export default function GoalFormDrawer({
     reset,
     watch,
     trigger,
+    setError,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(goalSchema),
@@ -73,7 +74,11 @@ export default function GoalFormDrawer({
   const activeStep = isReviewStep ? 1 : 0;
   const modeLabel = drawerMode === "edit" ? "Update Goal" : "Create Goal";
   const reviewValues = watch();
-  const { data: categories = [] } = useCategories();
+  const categoryQuery = useCategories();
+  const categories = Array.isArray(categoryQuery.data) ? categoryQuery.data : [];
+  const categoryUnavailable = categoryQuery.isError || (categoryQuery.isSuccess && !Array.isArray(categoryQuery.data));
+  const categoriesPending = categoryQuery.isLoading || categoryQuery.isFetching;
+  const categoryBlocked = categoryUnavailable || categoriesPending;
 
   const categoryOptions = useMemo(() => {
     const names = categories
@@ -100,6 +105,7 @@ export default function GoalFormDrawer({
   }, [open, initialValues, reset]);
 
   const submit = handleSubmit(async (values) => {
+    if (categoryBlocked) return;
     setLocalSubmitError("");
     const normalizedCategoryName = values.category?.trim().toLowerCase();
     const matchedCategory = normalizedCategoryName
@@ -139,6 +145,7 @@ export default function GoalFormDrawer({
   const resolvedSubmitError = submitError || localSubmitError;
 
   const handleContinueToReview = async () => {
+    if (categoryBlocked) return;
     const valid = await trigger();
     if (!valid) return;
     patchDrawer({ step: "review" });
@@ -167,7 +174,7 @@ export default function GoalFormDrawer({
         </Button>
       )}
       {isReviewStep ? (
-        <Button type="button" variant="contained" onClick={submit}>
+        <Button type="button" variant="contained" onClick={submit} disabled={categoryBlocked}>
           {submitLabel}
         </Button>
       ) : (
@@ -175,6 +182,7 @@ export default function GoalFormDrawer({
           type="button"
           variant="contained"
           onClick={handleContinueToReview}
+          disabled={categoryBlocked}
         >
           Next: Review
         </Button>
@@ -205,6 +213,9 @@ export default function GoalFormDrawer({
       }
       footer={footer}
     >
+      {categoryUnavailable ? <Alert severity="error" action={<Button onClick={() => categoryQuery.refetch()}>Retry categories</Button>}>Goal categories could not be loaded.</Alert> : null}
+      {categoriesPending ? <Alert severity="info" role="status">Loading goal categories...</Alert> : null}
+      {!categoryBlocked && categoryQuery.isSuccess && categoryOptions.length === 0 ? <Alert severity="warning">Add an expense category before creating a goal.</Alert> : null}
       <Box
         sx={{
           mb: 2.5,

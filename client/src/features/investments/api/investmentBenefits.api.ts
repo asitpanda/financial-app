@@ -12,11 +12,6 @@ export type InvestmentBenefitPayload = {
 
 const toBenefits = (data: unknown): InvestmentBenefit[] => (Array.isArray(data) ? data : []);
 
-export const getInvestmentBenefits = async (): Promise<InvestmentBenefit[]> => {
-  const response = await apiClient.get('/investment-benefits');
-  return toBenefits(response.data);
-};
-
 export const getInvestmentBenefitsByInvestmentId = async (
   investmentId: string | number,
 ): Promise<InvestmentBenefit[]> => {
@@ -115,7 +110,6 @@ export const quickRealizeInvestmentBenefit = async (
 };
 
 export const investmentBenefitsApi = {
-  getAll: getInvestmentBenefits,
   getByInvestmentId: getInvestmentBenefitsByInvestmentId,
   getById: getInvestmentBenefit,
   create: createInvestmentBenefit,

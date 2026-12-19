@@ -140,10 +140,13 @@ export class InvestmentContributionPlansService {
     investmentIds: number[],
     startDate: Date,
     cutoffDate: Date,
+    suppliedPlans?: Awaited<ReturnType<InvestmentContributionPlansService['findAllByUser']>>,
   ): Promise<ScheduledContributionOccurrence[]> {
     if (investmentIds.length === 0) return [];
 
-    const plans = await this.repository.findAllByInvestmentIds(investmentIds);
+    const plans = suppliedPlans
+      ? suppliedPlans.filter((plan) => investmentIds.includes(Number(plan.investmentId)))
+      : await this.repository.findAllByInvestmentIds(investmentIds);
     return plans
       .filter((plan) => this.normalizePlanStatus(plan.status) === 'active')
       .flatMap((plan) => {

@@ -98,9 +98,9 @@ export interface InvestmentCategoryPerformanceRow {
   holdings: number;
   invested: number;
   currentValue: number;
-  returnAmount: number;
-  returnPercentage: number;
-  sparkline: number[];
+  returnAmount: number | null;
+  returnPercentage: number | null;
+  sparkline: Array<number | null>;
   investmentIds: InvestmentId[];
   // parent assetType code; present only on category-level rows
   assetType?: string;
@@ -755,8 +755,8 @@ export const getInvestmentHoldingPerformanceRows = (
     );
     const invested = record.investment.totalContributed ?? record.investedAmount;
     const currentValue = record.investment.currentValue ?? record.currentValue;
-    const returnAmount = record.investment.gainLossAmount ?? currentValue + (record.investment.totalReceived ?? 0) - invested;
-    const returnPercentage = invested > 0 ? (returnAmount / invested) * 100 : 0;
+    const returnAmount = record.investment.gainLossAmount ?? null;
+    const returnPercentage = record.investment.gainLossPercentage ?? null;
     const assetTypeKey = String(
       record.investment.assetType || record.investment.type || record.investment.category || 'OTHER',
     ).trim().toUpperCase();

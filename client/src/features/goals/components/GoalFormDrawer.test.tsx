@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import GoalFormDrawer from './GoalFormDrawer';
 import { useDrawerStore } from '../../../store/drawerStore';
 import { renderWithProviders, screen, userEvent, waitFor } from '../../../test/test-utils';
+import { useCategories } from '../../categories/useCategories';
 
 vi.mock('../../categories/useCategories', () => ({
-  useCategories: () => ({
+  useCategories: vi.fn(() => ({
     data: [{ id: 4, name: 'Savings', type: 'expense', icon: 'gift' }],
-  }),
+  })),
 }));
 
 describe('GoalFormDrawer', () => {
@@ -29,7 +30,20 @@ describe('GoalFormDrawer', () => {
   });
 
   beforeEach(() => {
+    vi.mocked(useCategories).mockReturnValue({ data: [{ id: 4, name: 'Savings', type: 'expense', icon: 'gift' }] } as never);
     useDrawerStore.setState({ open: true, type: 'goal', mode: 'create', step: 'form' });
+  });
+
+  it('blocks review on category failure and offers an explicit retry instead of empty setup', async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    vi.mocked(useCategories).mockReturnValue({ data: undefined, isError: true, isLoading: false, refetch } as never);
+    renderWithProviders(<GoalFormDrawer open onClose={vi.fn()} onSubmit={vi.fn()} />);
+    expect(screen.getByText('Goal categories could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next: Review' })).toBeDisabled();
+    expect(screen.queryByText('Add an expense category before creating a goal.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry categories' }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it('renders goal fields and closes from the cancel action', () => {

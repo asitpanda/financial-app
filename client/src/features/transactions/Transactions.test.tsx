@@ -417,7 +417,11 @@ describe("Transactions", () => {
 
   it("requests the selected server page and sort order", async () => {
     const user = userEvent.setup();
-    renderTransactions(createPopulatedPageData());
+    renderTransactions(createPopulatedPageData(), { prefetchedTransactions: [], prefillFilter: null });
+
+    expect(useTransactionPageData).toHaveBeenLastCalledWith(false, [], expect.objectContaining({
+      page: 1, limit: 25, sortBy: "date", sortDirection: "desc",
+    }));
 
     await user.click(screen.getByRole("button", { name: "Next transaction page" }));
     await waitFor(() => expect(getLatestListQuery()?.page).toBe(2));

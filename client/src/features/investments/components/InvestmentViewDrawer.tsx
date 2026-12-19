@@ -527,17 +527,25 @@ function InvestmentPerformanceChart({ points, formatValue }) {
                     textAnchor="end"
                     style={{
                       fontSize: 12,
-                      fill: getProfitLossTooltipHexColor(
+                      fill: point.gainLossValue == null ? CHART_TOOLTIP_COLORS.mutedHex : getProfitLossTooltipHexColor(
                         point.gainLossValue,
                         "gain",
                       ),
                       fontWeight: 700,
                     }}
                   >
-                    {point.gainLossValue >= 0 ? "+" : ""}
-                    {formatValue(point.gainLossValue)} (
-                    {point.gainLossPercentage >= 0 ? "+" : ""}
-                    {point.gainLossPercentage.toFixed(2)}%)
+                    {point.gainLossValue == null ? "Unavailable" : (
+                      <>
+                        {point.gainLossValue >= 0 ? "+" : ""}
+                        {formatValue(point.gainLossValue)}
+                      </>
+                    )} (
+                    {point.gainLossPercentage == null ? "Unavailable" : (
+                      <>
+                        {point.gainLossPercentage >= 0 ? "+" : ""}
+                        {point.gainLossPercentage.toFixed(2)}%
+                      </>
+                    )})
                   </text>
                 </g>
               ) : null}
@@ -860,18 +868,11 @@ export function InvestmentViewDrawer({
   const effectiveCurrentValue = Number(
     investment?.currentValue ?? investment?.totalInvested ?? 0,
   );
-  const effectiveTotalInvested = Number(portfolioValuation ? investment?.totalContributed ?? investment?.totalInvested ?? 0 : investment?.totalInvested ?? 0);
+  const effectiveTotalInvested = Number(investment?.totalContributed ?? investment?.totalInvested ?? 0);
   const isClosedInvestment =
     String(investment?.status || '').trim().toLowerCase() === 'closed';
-  const totalReturnValue = portfolioValuation ? investment?.gainLossAmount ?? null : isClosedInvestment && investment?.realizedProfitLoss != null
-    ? Number(investment.realizedProfitLoss)
-    : effectiveCurrentValue - effectiveTotalInvested;
-  const totalReturnPercentage =
-    portfolioValuation ? investment?.gainLossPercentage ?? null : isClosedInvestment && investment?.realizedProfitLossPercentage != null
-      ? Number(investment.realizedProfitLossPercentage)
-      : effectiveTotalInvested > 0
-      ? (totalReturnValue / effectiveTotalInvested) * 100
-      : 0;
+  const totalReturnValue = investment?.gainLossAmount ?? null;
+  const totalReturnPercentage = investment?.gainLossPercentage ?? null;
   const totalReturnColor = getProfitLossMuiColor(totalReturnValue, "gain");
   const categoryLabel = getInvestmentCategoryLabel(
     investment?.category || investment?.assetCategory,

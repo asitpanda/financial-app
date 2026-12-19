@@ -15,9 +15,8 @@ import {
   useSaveTransaction,
   useTransaction,
   useTransactionPageData,
-  useTransactions,
+  useTransactionHistory,
   useTransactionsByDateRange,
-  useTransactionsByType,
   useUpdateTransaction,
 } from "./useTransactions";
 
@@ -33,26 +32,21 @@ afterEach(() => {
 });
 
 describe("useTransactions", () => {
-  it("loads transactions and applies type and date-range query keys", async () => {
-    const data = [{ id: "transaction-1" }];
-    const getAll = vi.spyOn(transactionApi, "getAll").mockResolvedValue(data as never);
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const wrapper = createWrapper(queryClient);
-
-    const all = renderHook(() => useTransactions(), { wrapper });
-
-    await waitFor(() => expect(all.result.current.data).toEqual(data));
-    expect(getAll).toHaveBeenCalledTimes(1);
-  });
-
-  describe("useTransactionsByType", () => {
-    it("loads transactions for the requested type", async () => {
+  describe("useTransactionHistory", () => {
+    it("loads account-filtered history only when the workflow is enabled", async () => {
       const data = [{ id: "transaction-1" }];
-      const getByType = vi.spyOn(transactionApi, "getByType").mockResolvedValue(data as never);
-      const { result } = renderHook(() => useTransactionsByType("EXPENSE"), { wrapper: createWrapper() });
+      const getHistory = vi.spyOn(transactionApi, "getHistory").mockResolvedValue(data as never);
+      const filters = { accountId: 7, sortBy: "date" as const, sortDirection: "desc" as const };
+      const { result, rerender } = renderHook(
+        ({ enabled }) => useTransactionHistory(filters, enabled),
+        { initialProps: { enabled: false }, wrapper: createWrapper() },
+      );
 
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(getHistory).not.toHaveBeenCalled();
+      rerender({ enabled: true });
       await waitFor(() => expect(result.current.data).toEqual(data));
-      expect(getByType).toHaveBeenCalledWith("EXPENSE");
+      expect(getHistory).toHaveBeenCalledExactlyOnceWith(filters);
     });
   });
 

@@ -37,9 +37,8 @@ import {
   useRealizeInvestmentBenefit,
   useUpdateInvestmentBenefit,
 } from '../hooks/useInvestmentBenefits';
-import { useQuery } from '@tanstack/react-query';
 import { useGoals } from '../../goals/useGoals';
-import transactionApi from '../../transactions/transactions.api';
+import { useTransactionHistory } from '../../transactions/useTransactions';
 import { useNotificationStore } from '../../../store/notificationStore';
 import { INVESTMENT_EVENT_TYPES } from '../../../types/investmentEventTypes';
 
@@ -185,12 +184,11 @@ export default function RecordInvestmentActivityModal({
   const availableBalance = Number(linkedAccount?.currentBalance ?? 0);
   const requestedContributionAmount = Number(amount);
   const linkingExisting = mode === 'contribution' && !isEditing && paymentSource === 'existing';
-  const { data: candidatePage, isFetching: loadingCandidates } = useQuery({
-    queryKey: ['transactions', 'investment-link-candidates', resolvedAccountId],
-    queryFn: () => transactionApi.getPage({ page: 1, limit: 100, accountId: Number(resolvedAccountId), sortBy: 'date', sortDirection: 'desc' }),
-    enabled: open && linkingExisting && Boolean(resolvedAccountId),
-  });
-  const candidateTransactions = (candidatePage?.data || []).filter((tx) =>
+  const { data: candidateHistory, isFetching: loadingCandidates, error: candidateError } = useTransactionHistory(
+    { accountId: Number(resolvedAccountId), sortBy: 'date', sortDirection: 'desc' },
+    open && linkingExisting && Boolean(resolvedAccountId),
+  );
+  const candidateTransactions = (candidateError ? [] : candidateHistory || []).filter((tx) =>
     !tx.investment &&
     ['EXPENSE', 'TRANSFER', 'INVESTMENT'].includes(tx.type) &&
     Number(tx.sourceAccountId) === Number(resolvedAccountId));
@@ -661,7 +659,9 @@ export default function RecordInvestmentActivityModal({
               }))}
               helperText={loadingCandidates
                 ? 'Loading transactions...'
-                : candidateTransactions.length
+                : candidateError
+                  ? 'Failed to load transaction history. Reopen this selection to retry.'
+                  : candidateTransactions.length
                   ? `Only unlinked payments from ${accountLabel} are listed. No new money is deducted.`
                   : `No unlinked payments found from ${accountLabel}.`}
             />

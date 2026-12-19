@@ -14,10 +14,10 @@ import { createProviderBackedBinding } from '../database/db-provider';
 import { AnalyticsEngineService } from './analytics/analytics-engine.service';
 import { InvestmentBenefitsModule } from '../investment-benefits/investment-benefits.module';
 import { FinancialWorkflowsModule } from '../financial-workflows/financial-workflows.module';
-import { FinancialAccountsModule } from '../financial-accounts/financial-accounts.module';
+import { InvestmentCalculationEngine } from './calculation/investment-calculation.engine';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, InvestmentAssetTaxonomyModule, InvestmentContributionPlansModule, InvestmentEventsModule, ValuationSnapshotsModule, InvestmentBenefitsModule, FinancialWorkflowsModule, FinancialAccountsModule],
+  imports: [ConfigModule, DatabaseModule, InvestmentAssetTaxonomyModule, InvestmentContributionPlansModule, InvestmentEventsModule, ValuationSnapshotsModule, InvestmentBenefitsModule, FinancialWorkflowsModule],
   controllers: [InvestmentsController],
   providers: [
     InvestmentPrismaRepository,
@@ -30,8 +30,9 @@ import { FinancialAccountsModule } from '../financial-accounts/financial-account
     }),
     InvestmentRepository,
     AnalyticsEngineService,
+    InvestmentCalculationEngine,
     InvestmentsService,
   ],
-  exports: [InvestmentRepository],
+  exports: [InvestmentRepository, InvestmentsService, AnalyticsEngineService],
 })
 export class InvestmentsModule {}

@@ -1,11 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act } from '@testing-library/react';
 import { renderWithProviders, screen, userEvent } from '../../../test/test-utils';
-import { useInvestmentDashboardAnalytics } from '../../investments/hooks/useInvestments';
-import type { FinancialWealthProgression } from '../../investments/types/investment.types';
+import type { FinancialWealthProgression } from '../dashboard.types';
 import DashboardWealthProgressionSection from './DashboardWealthProgressionSection';
-
-vi.mock('../../investments/hooks/useInvestments', () => ({ useInvestmentDashboardAnalytics: vi.fn() }));
 
 const history = (): FinancialWealthProgression => ({
   currency: 'INR', historyQuality: 'partial', from: '2026-01-01T23:59:59.999Z', to: '2026-02-28T23:59:59.999Z', unavailableReasons: [],
@@ -16,12 +13,8 @@ const history = (): FinancialWealthProgression => ({
 });
 
 describe('DashboardWealthProgressionSection', () => {
-  beforeEach(() => {
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: { widgets: { financialWealthProgression: history() } }, isLoading: false, isError: false } as never);
-  });
-
   it('shows consolidated and investment series with supported periods and no redundant coverage badge', () => {
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={history()} />);
     expect(screen.getByRole('group', { name: 'Recorded overall and investment wealth history' })).toBeInTheDocument();
     expect(screen.queryByText('Recorded history · Partial')).not.toBeInTheDocument();
     expect(screen.getByText('Jan', { selector: 'text' })).toBeInTheDocument();
@@ -39,17 +32,16 @@ describe('DashboardWealthProgressionSection', () => {
     }));
     longHistory.from = longHistory.points[0].date;
     longHistory.to = longHistory.points[71].date;
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: { widgets: { financialWealthProgression: longHistory } }, isLoading: false, isError: false } as never);
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={longHistory} />);
     const chart = screen.getByRole('group', { name: 'Recorded overall and investment wealth history' });
     const ticks = () => Array.from(chart.querySelectorAll(':scope > text'));
     expect(ticks()[0]).toHaveTextContent('FY 2020-21');
-    expect(ticks().at(-1)).toHaveTextContent('FY 2026-27');
+    expect(ticks()[ticks().length - 1]).toHaveTextContent('FY 2026-27');
     expect(ticks().length).toBeLessThanOrEqual(7);
     expect(chart.querySelectorAll('g[tabindex="0"]')).toHaveLength(72);
     await user.click(screen.getByRole('button', { name: '1Y' }));
     expect(ticks()[0]).toHaveTextContent('Dec');
-    expect(ticks().at(-1)).toHaveTextContent('Dec');
+    expect(ticks()[ticks().length - 1]).toHaveTextContent('Dec');
     expect(ticks().every((tick) => /^[A-Z][a-z]{2}$/.test(tick.textContent ?? ''))).toBe(true);
     expect(chart.querySelectorAll('g[tabindex="0"]')).toHaveLength(13);
   });
@@ -64,7 +56,7 @@ describe('DashboardWealthProgressionSection', () => {
       disconnect = disconnect;
     });
     try {
-      const { unmount } = renderWithProviders(<DashboardWealthProgressionSection />);
+      const { unmount } = renderWithProviders(<DashboardWealthProgressionSection history={history()} />);
       const chart = screen.getByRole('group', { name: 'Recorded overall and investment wealth history' });
       expect(observe).toHaveBeenCalledWith(chart.parentElement);
       act(() => callbacks[0]([{ contentRect: { width: 640, height: 360 } } as ResizeObserverEntry], {} as ResizeObserver));
@@ -84,7 +76,7 @@ describe('DashboardWealthProgressionSection', () => {
 
   it('provides exact cash and wealth values and onboarding context in a tooltip', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={history()} />);
     const point = screen.getByLabelText(/overall wealth ₹1,500, investment wealth ₹1,000/);
     await user.pointer([{ target: point, coords: { clientX: 200, clientY: 100 } }, { target: point, coords: { clientX: 220, clientY: 120 } }]);
     const tooltip = await screen.findByRole('tooltip');
@@ -95,7 +87,7 @@ describe('DashboardWealthProgressionSection', () => {
 
   it('keeps exact-value tooltips accessible through keyboard focus without mouse coordinates', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={history()} />);
     await user.click(screen.getByRole('button', { name: 'All' }));
     await user.tab();
     expect(screen.getByLabelText(/overall wealth ₹1,500, investment wealth ₹1,000/)).toHaveFocus();
@@ -109,8 +101,7 @@ describe('DashboardWealthProgressionSection', () => {
     signed.points[1].cashBalance = -1600;
     signed.points[1].overallWealth = -400;
     signed.points.push({ date: '2026-03-31T23:59:59.999Z', cashBalance: 0, investmentWealth: 0, overallWealth: 0, estimated: false, onboardingCount: 0, unavailableReasons: [] });
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: { widgets: { financialWealthProgression: signed } }, isLoading: false, isError: false } as never);
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={signed} />);
     const chart = screen.getByRole('group', { name: 'Recorded overall and investment wealth history' });
     const paths = chart.querySelectorAll('path');
     const circles = chart.querySelectorAll('circle');
@@ -127,8 +118,7 @@ describe('DashboardWealthProgressionSection', () => {
     partial.points[1].overallWealth = null;
     partial.points[1].cashBalance = null;
     partial.points.push({ ...partial.points[0], date: '2026-03-31T23:59:59.999Z' });
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: { widgets: { financialWealthProgression: partial } }, isLoading: false, isError: false } as never);
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={partial} />);
     const chart = screen.getByRole('group', { name: 'Recorded overall and investment wealth history' });
     const path = chart.querySelector('path')?.getAttribute('d') ?? '';
     expect(path.match(/M /g)).toHaveLength(2);
@@ -140,15 +130,13 @@ describe('DashboardWealthProgressionSection', () => {
     const partial = history();
     partial.points[0].overallWealth = null;
     partial.points[0].cashBalance = null;
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: { widgets: { financialWealthProgression: partial } }, isLoading: false, isError: false } as never);
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection history={partial} />);
     expect(screen.getByText('Overall wealth is unavailable for some dates.')).toBeInTheDocument();
     expect(screen.getByLabelText(/overall wealth Unavailable, investment wealth ₹1,000/)).toBeInTheDocument();
   });
 
   it('distinguishes an unavailable response from a failed analytics request', () => {
-    vi.mocked(useInvestmentDashboardAnalytics).mockReturnValue({ data: undefined, isLoading: false, isError: true } as never);
-    renderWithProviders(<DashboardWealthProgressionSection />);
+    renderWithProviders(<DashboardWealthProgressionSection unavailable />);
     expect(screen.getByRole('alert')).toHaveTextContent('Wealth history could not be loaded.');
     expect(screen.queryByRole('group', { name: 'Recorded overall and investment wealth history' })).not.toBeInTheDocument();
   });

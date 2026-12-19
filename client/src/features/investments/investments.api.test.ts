@@ -37,6 +37,8 @@ describe('investment APIs', () => {
 
     await expect(investmentApi.getInvestments()).resolves.toBe(page);
     await expect(investmentApi.getInvestmentById('investment-1')).resolves.toBe(data);
+    await expect(investmentApi.getInvestmentById('investment-1', true)).resolves.toBe(data);
+    expect(get).toHaveBeenCalledWith('/investments/investment-1?valuationMode=portfolio');
     await expect(investmentApi.getInvestmentPerformanceById('investment-1')).resolves.toBe(data);
     await expect(investmentApi.getInvestmentDashboardAnalytics()).resolves.toBe(data);
     await expect(investmentApi.getInvestmentMetadata()).resolves.toBe(data);
@@ -73,7 +75,6 @@ describe('investment APIs', () => {
     await snapshotsApi.createValuationSnapshot({ investmentId: 1, snapshotDate: '2026-01-01', marketValue: 10 });
     await snapshotsApi.updateValuationSnapshot(1, 2, {});
     await snapshotsApi.deleteValuationSnapshot(1, 2);
-    await benefitsApi.getInvestmentBenefits();
     await benefitsApi.getInvestmentBenefitsByInvestmentId(1);
     await benefitsApi.getInvestmentBenefit(1, 2);
     await benefitsApi.createInvestmentBenefit(1, { benefitType: 'BONUS', amount: 10, benefitDate: '2026-01-01' });
@@ -92,7 +93,7 @@ describe('investment APIs', () => {
     await taxonomyApi.updateInvestmentAssetTaxonomy(1, { label: 'Updated' });
     await taxonomyApi.deleteInvestmentAssetTaxonomy(1);
 
-    expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith('/investment-benefits');
+    expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith('/investments/1/benefits');
     expect(vi.mocked(apiClient.post)).toHaveBeenCalledWith('/investments/1/contribution-plans/confirm', {});
     expect(vi.mocked(apiClient.delete)).toHaveBeenCalledWith('/investment-asset-taxonomy/1');
   });
@@ -101,7 +102,6 @@ describe('investment APIs', () => {
     vi.spyOn(apiClient, 'get').mockResolvedValue({ data: null } as never);
     await expect(eventsApi.getInvestmentEventsByInvestmentId(1)).resolves.toEqual([]);
     await expect(snapshotsApi.getValuationSnapshots()).resolves.toEqual([]);
-    await expect(benefitsApi.getInvestmentBenefits()).resolves.toEqual([]);
     await expect(benefitsApi.getInvestmentBenefitsByInvestmentId(1)).resolves.toEqual([]);
   });
 

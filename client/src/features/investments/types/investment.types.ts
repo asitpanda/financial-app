@@ -67,8 +67,8 @@ export interface InvestmentPerformanceHistoryPoint {
 	date: string;
 	currentValue: number;
 	investedValue: number;
-	gainLossValue: number;
-	gainLossPercentage: number;
+	gainLossValue: number | null;
+	gainLossPercentage: number | null;
 	source?: string | null;
 	eventType?: InvestmentEventType | null;
 }
@@ -136,6 +136,8 @@ export interface InvestmentBase {
 	institutionName?: string | null;
 	institution?: string;
 	totalInvested: number;
+	totalContributed?: number;
+	totalReceived?: number;
 	currentValue?: number;
 	gainLossAmount?: number | null;
 	gainLossPercentage?: number | null;
@@ -203,8 +205,8 @@ export interface InvestmentDashboardSummaryPayload {
 	totalInvestments: number;
 	totalInvested: number;
 	totalCurrentValue: number;
-	totalReturn: number;
-	returnPercentage: number;
+	totalReturn: number | null;
+	returnPercentage: number | null;
 	upcomingMaturity: number;
 	insuranceCover: number;
 	insuranceSavingsContribution: number;
@@ -251,9 +253,9 @@ export interface InvestmentDashboardCategoryPerformanceRow {
 	holdings: number;
 	invested: number;
 	currentValue: number;
-	returnAmount: number;
-	returnPercentage: number;
-	sparkline: number[];
+	returnAmount: number | null;
+	returnPercentage: number | null;
+	sparkline: Array<number | null>;
 	investmentIds: Array<string | number>;
 }
 
@@ -378,25 +380,8 @@ export interface InvestmentWealthGrowthBreakdown {
 	unavailableReasons: string[];
 }
 
-export interface FinancialWealthProgression {
-	currency: string;
-	historyQuality: 'partial';
-	from: string | null;
-	to: string;
-	unavailableReasons: string[];
-	points: Array<{
-		date: string;
-		cashBalance: number | null;
-		investmentWealth: number | null;
-		overallWealth: number | null;
-		estimated: boolean;
-		onboardingCount: number;
-		unavailableReasons: string[];
-	}>;
-}
-
 export interface InvestmentDashboardWidgetResponse {
-	lifetimePerformance?: Array<{
+	lifetimePerformance?: {
 		currency: string;
 		scope: "recorded_history";
 		historyQuality: "partial";
@@ -408,7 +393,7 @@ export interface InvestmentDashboardWidgetResponse {
 		profitLoss: number | null;
 		returnPercentage: number | null;
 		unresolvedInvestmentIds: number[];
-	}>;
+	} | null;
 	responseContext: {
 		generatedAt: string;
 		calculationVersion: string;
@@ -420,27 +405,17 @@ export interface InvestmentDashboardWidgetResponse {
 		availableTo: string;
 	};
 	widgets: {
-		kpis: {
-			totalContributions: { value: number; investments: number; insuranceSavings: number };
-			currentPortfolioValue: { value: number; investments: number; insuranceSavings: number; returnAmount: number | null; returnPercentage: number | null };
-			upcomingMaturity: { value: number; investments: number; insuranceSavings: number; recordedCount?: number; unrecordedCount?: number };
-			insuranceCover: { value: number; protection: number; savingsLinked: number };
-			insurancePremiumsPaid: { value: number; savingsLinked: number; protection: number };
-		};
 		portfolioGrowth: { order: string[]; byKey: Record<string, InvestmentDashboardPoint> };
 		wealthGrowthBreakdown?: InvestmentWealthGrowthBreakdown[];
-		financialWealthProgression?: FinancialWealthProgression;
 		capitalDeployment: { order: string[]; byKey: Record<string, InvestmentDashboardPoint>; monthlyByYear?: Record<string, InvestmentDashboardPoint[]> };
-		sourceOfValue: InvestmentDashboardSummaryPayload['valueSourceSummary'];
-		assetTypePerformance: { rows: InvestmentDashboardCategoryPerformanceRow[] };
-		assets: InvestmentSummary[];
-		insurancePosition: { cover: number; premiumsPaid: number };
-		contributionSchedule: InvestmentContributionScheduleProgress;
-		allocationMix: { rows: InvestmentDashboardCategoryPerformanceRow[] };
-		upcomingMaturities: InvestmentSummary[];
-		upcomingContributions: InvestmentSummary[];
-		topHoldings: InvestmentSummary[];
-		recentlyAdded: InvestmentSummary[];
+		assetTypePerformance: {
+			rows: InvestmentDashboardCategoryPerformanceRow[];
+			categoryRows: InvestmentDashboardCategoryPerformanceRow[];
+			holdings: InvestmentSummary[];
+		};
+		insurancePosition: { policies: InvestmentSummary[] };
+		maturityBenefitOutlook: { investments: InvestmentSummary[] };
+		contributionSchedule: InvestmentContributionScheduleProgress & { investments: InvestmentSummary[] };
 	};
 }
 

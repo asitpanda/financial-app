@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { InvestmentActiveContributionPlanResponseDto } from './investment-detail-response.dto';
 import { PaginationMetaDto } from '../../common/listing/pagination-meta.dto';
+import type { InvestmentBenefitRecord } from '../../investment-benefits/investment-benefit.types';
 
 export class InvestmentSummaryResponseDto {
   @ApiProperty()
@@ -27,8 +28,14 @@ export class InvestmentSummaryResponseDto {
   @ApiProperty({ description: 'Confirmed withdrawals plus benefit receipts as of now; excludes retained income.' })
   totalReceived: number;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Paginated rows use the shared portfolio resolver: valid snapshots first, otherwise remaining funding estimates; closed and protection holdings have zero remaining value.' })
   currentValue: number;
+
+  @ApiPropertyOptional({ description: 'Confirmed savings-linked capital or protection premiums; absent for ordinary investments.' })
+  premiumsPaid?: number;
+
+  @ApiPropertyOptional({ type: [Object], description: 'Investment-scoped benefit records for paginated holding rows; no dashboard enrichment is required.' })
+  benefits?: InvestmentBenefitRecord[];
 
   @ApiProperty({ type: Number, nullable: true, description: 'Remaining value plus receipts minus gross capital; null for closed investments without sufficient capital and settlement evidence.' })
   gainLossAmount: number | null;

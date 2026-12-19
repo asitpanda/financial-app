@@ -2,16 +2,10 @@ import { SectionCard } from "../../../components/common";
 import { Box, Button } from "@mui/material";
 import Icon from "@mdi/react";
 import { mdiCashPlus, mdiFlagOutline, mdiTagOutline, mdiBriefcaseOutline } from "@mdi/js";
-import type { CategoryRecord } from "../../categories/categories.types";
-import type { GoalRecord } from "../../goals/goal.types";
-import type { DashboardPageData } from "../dashboard.types";
 
 interface DashboardQuickActionsSectionProps {
   height?: number;
-  categories: CategoryRecord[];
-  goals: GoalRecord[];
-  transactions: DashboardPageData["transactions"];
-  investments: DashboardPageData["investments"];
+  actionLoading?: boolean;
   onAddTransaction: () => void;
   onAddGoal: () => void;
   onAddCategory: () => void;
@@ -20,6 +14,7 @@ interface DashboardQuickActionsSectionProps {
 
 export default function DashboardQuickActionsSection({
   height,
+  actionLoading = false,
   onAddTransaction,
   onAddGoal,
   onAddCategory,
@@ -44,6 +39,8 @@ export default function DashboardQuickActionsSection({
             variant="outlined"
             fullWidth
             onClick={action.onClick}
+            disabled={actionLoading}
+            aria-busy={actionLoading}
             startIcon={<Icon path={action.icon} size={0.85} aria-hidden="true" />}
             sx={{ minHeight: 44, justifyContent: "flex-start", textAlign: "left", whiteSpace: "normal", overflowWrap: "anywhere" }}
           >

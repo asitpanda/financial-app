@@ -114,7 +114,7 @@ export const useCategoryPageData = () => {
     queryFn: async () => {
       const [categories, transactions] = await Promise.all([
         categoryApi.getAll(),
-        transactionApi.getAll(),
+        transactionApi.getHistory(),
       ]);
 
       return {

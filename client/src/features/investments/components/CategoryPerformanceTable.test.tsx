@@ -21,6 +21,32 @@ const row = (
 });
 
 describe("CategoryPerformanceTable", () => {
+  it("keeps valued holdings visible and selectable when performance is unavailable", async () => {
+    const user = userEvent.setup();
+    const onSelectRow = vi.fn();
+    const holding = row("fund-a", "Fund A", { returnAmount: null, returnPercentage: null });
+    renderWithProviders(
+      <CategoryPerformanceTable rows={[holding]} formatValue={(value) => `$${value}`} onSelectRow={onSelectRow} />,
+    );
+
+    expect(screen.getByText("$100")).toBeInTheDocument();
+    expect(screen.getByText("$120")).toBeInTheDocument();
+    expect(screen.getByText("P/L unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Return unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("+$0")).not.toBeInTheDocument();
+    await user.click(screen.getByText("Fund A"));
+    expect(onSelectRow).toHaveBeenCalledWith(holding);
+  });
+
+  it("preserves reported zero P/L without inventing an unavailable percentage", () => {
+    renderWithProviders(
+      <CategoryPerformanceTable rows={[row("fund-a", "Fund A", { returnAmount: 0, returnPercentage: null })]} formatValue={(value) => `$${value}`} />,
+    );
+    expect(screen.getByText("+$0")).toBeInTheDocument();
+    expect(screen.getByText("Return unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("+0.0%")).not.toBeInTheDocument();
+  });
+
   it("drills from asset type to category and back", async () => {
     const user = userEvent.setup();
     const rows = [row("equity", "Equity", { holdings: 2 })];

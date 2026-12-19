@@ -1,6 +1,7 @@
-import { Alert, Box, Button, LinearProgress, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, LinearProgress, Tooltip, Typography, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import { CHART_TOOLTIP_COLORS, INVESTMENT_CHART_SERIES_COLORS } from '../../../colors';
+import { CHART_TOOLTIP_COLORS, getInvestmentChartSeriesColors } from '../../../colors';
+import { useState } from 'react';
 import { SectionCard } from '../../../components/common';
 import { useCurrencyFormatter } from '../../../utils/currency';
 import type { InvestmentDashboardCategoryPerformanceRow } from '../../investments/types/investment.types';
@@ -20,14 +21,17 @@ interface DashboardRetirementWealthSectionProps {
 export default function DashboardRetirementWealthSection({
   height, bucket, currency, monthlyPlannedFunding, fundingMonth, wealthShare, loading, unavailable, onOpenInvestments,
 }: DashboardRetirementWealthSectionProps) {
+  const theme = useTheme();
+  const seriesColors = getInvestmentChartSeriesColors(theme.palette.mode);
+  const [followCursor, setFollowCursor] = useState(true);
   const formatCurrency = useCurrencyFormatter();
-  const amount = (value?: number) => value == null || !Number.isFinite(value)
+  const amount = (value?: number | null) => value == null || !Number.isFinite(value)
     ? 'Unavailable' : formatCurrency(value, currency);
-  const knownPerformance = bucket?.returnAmount != null && Number.isFinite(bucket.returnAmount);
-  const knownReturn = knownPerformance && bucket != null && Number.isFinite(bucket.invested) && bucket.invested > 0 && Number.isFinite(bucket.returnPercentage);
+  const returnAmount = bucket?.returnAmount != null && Number.isFinite(bucket.returnAmount) ? bucket.returnAmount : null;
+  const returnPercentage = returnAmount != null && bucket != null && Number.isFinite(bucket.invested) && bucket.invested > 0 && bucket.returnPercentage != null && Number.isFinite(bucket.returnPercentage) ? bucket.returnPercentage : null;
   const knownShare = wealthShare != null && Number.isFinite(wealthShare) && wealthShare >= 0;
   const trend = Array.isArray(bucket?.sparkline) ? bucket.sparkline : [];
-  const knownValues = trend.filter((value) => value != null && Number.isFinite(value));
+  const knownValues = trend.filter((value): value is number => value != null && Number.isFinite(value));
   const hasTrend = knownValues.length >= 2;
   const minimum = Math.min(0, ...knownValues);
   const maximum = Math.max(1, ...knownValues);
@@ -67,15 +71,15 @@ export default function DashboardRetirementWealthSection({
                 {segments.map((points, index) => {
                   const line = points.map((point, pointIndex) => `${pointIndex === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
                   return <g key={index} aria-hidden="true">
-                    {points.length > 1 ? <path d={`${line} L ${points[points.length - 1].x} ${yForValue(0)} L ${points[0].x} ${yForValue(0)} Z`} fill={alpha(INVESTMENT_CHART_SERIES_COLORS.currentValueHex, 0.12)} /> : null}
-                    <path d={line} fill="none" stroke={INVESTMENT_CHART_SERIES_COLORS.currentValueHex} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-                    {points.length === 1 ? <circle cx={points[0].x} cy={points[0].y} r={4} fill={INVESTMENT_CHART_SERIES_COLORS.currentValueHex} /> : null}
+                    {points.length > 1 ? <path d={`${line} L ${points[points.length - 1].x} ${yForValue(0)} L ${points[0].x} ${yForValue(0)} Z`} fill={alpha(seriesColors.currentValueHex, 0.12)} /> : null}
+                    <path d={line} fill="none" stroke={seriesColors.currentValueHex} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+                    {points.length === 1 ? <circle cx={points[0].x} cy={points[0].y} r={4} fill={seriesColors.currentValueHex} /> : null}
                   </g>;
                 })}
                 {segments.flat().map((point) => <Tooltip
                   key={point.index}
                   describeChild
-                  followCursor
+                  followCursor={followCursor}
                   placement="top"
                   enterTouchDelay={0}
                   title={<Box>
@@ -85,7 +89,7 @@ export default function DashboardRetirementWealthSection({
                   </Box>}
                   slotProps={{ tooltip: { sx: { bgcolor: CHART_TOOLTIP_COLORS.backgroundHex, color: CHART_TOOLTIP_COLORS.titleHex, border: '1px solid', borderColor: CHART_TOOLTIP_COLORS.borderHex, px: 1.5, py: 1, maxWidth: 'min(280px, calc(100vw - 32px))' } }, popper: { modifiers: [{ name: 'preventOverflow', options: { padding: 8 } }] } }}
                 >
-                  <rect x={Math.max(0, point.x - 496 / Math.max(1, trend.length - 1))} y={0} width={Math.min(1000, 992 / Math.max(1, trend.length - 1))} height={220} fill="transparent" tabIndex={0} aria-label={`Monthly point ${point.index + 1}: ${amount(point.value)}, estimated; date unavailable`} />
+                  <rect x={Math.max(0, point.x - 496 / Math.max(1, trend.length - 1))} y={0} width={Math.min(1000, 992 / Math.max(1, trend.length - 1))} height={220} fill="transparent" tabIndex={0} onMouseEnter={() => setFollowCursor(true)} onMouseMove={() => setFollowCursor(true)} onFocus={() => setFollowCursor(false)} onTouchStart={() => setFollowCursor(false)} aria-label={`Monthly point ${point.index + 1}: ${amount(point.value)}, estimated; date unavailable`} />
                 </Tooltip>)}
               </svg>
             </Box>
@@ -95,9 +99,9 @@ export default function DashboardRetirementWealthSection({
             <Typography component="dt" variant="body2" color="text.secondary">Total invested</Typography>
             <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{amount(bucket.invested)}</Typography>
             <Typography component="dt" variant="body2" color="text.secondary">Overall P/L</Typography>
-            <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', color: knownPerformance ? bucket.returnAmount > 0 ? 'success.main' : bucket.returnAmount < 0 ? 'error.main' : 'text.primary' : 'text.secondary' }}>
-              {knownPerformance && bucket.returnAmount > 0 ? '+' : ''}{amount(bucket.returnAmount)}
-              {knownReturn ? ` (${bucket.returnPercentage.toFixed(1)}%)` : ' (Return unavailable)'}
+            <Typography component="dd" variant="body2" sx={{ m: 0, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', color: returnAmount != null ? returnAmount > 0 ? 'success.main' : returnAmount < 0 ? 'error.main' : 'text.primary' : 'text.secondary' }}>
+              {returnAmount != null && returnAmount > 0 ? '+' : ''}{amount(returnAmount)}
+              {returnPercentage != null ? ` (${returnPercentage.toFixed(1)}%)` : ' (Return unavailable)'}
             </Typography>
           </Box>
           <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>

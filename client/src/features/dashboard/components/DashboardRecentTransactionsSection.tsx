@@ -10,7 +10,9 @@ interface DashboardRecentTransactionsSectionProps {
   height?: number;
   unavailable?: boolean;
   recentTransactions: TransactionRecord[];
-  categoryLookup: Map<string, CategoryRecord>;
+  categoryLookup?: Map<string, CategoryRecord>;
+  actionLoading?: boolean;
+  onRetry?: () => void;
   onOpenTransactions: () => void;
   onAddTransaction: () => void;
 }
@@ -33,6 +35,8 @@ export default function DashboardRecentTransactionsSection({
   unavailable = false,
   recentTransactions,
   categoryLookup,
+  actionLoading = false,
+  onRetry,
   onOpenTransactions,
   onAddTransaction,
 }: DashboardRecentTransactionsSectionProps) {
@@ -53,7 +57,7 @@ export default function DashboardRecentTransactionsSection({
           View All
         </Button>
       }
-      empty={!unavailable && recentTransactions.length === 0}
+      empty={!unavailable && !actionLoading && recentTransactions.length === 0}
       emptyState={{
         title: "No recent transactions",
         description: "No recorded transactions are available.",
@@ -61,19 +65,19 @@ export default function DashboardRecentTransactionsSection({
         onAction: onAddTransaction,
       }}
     >
-      {unavailable ? <Alert severity="error">Transactions could not be loaded.</Alert> : <Box sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'divider' } }}>
+      {unavailable ? <Alert severity="error" action={onRetry ? <Button onClick={onRetry}>Retry transactions</Button> : undefined}>Transactions could not be loaded.</Alert> : <Box sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'divider' } }}>
         {recentTransactions.map((transaction) => {
           const amount = transaction.amount;
           const presentation = TRANSACTION_PRESENTATION[transaction.type] ?? { label: "Transaction", icon: "cash", sign: "" };
-          const matchedCategory = categoryLookup.get(String(transaction.categoryId ?? "").trim().toLowerCase()) ?? categoryLookup.get(
+          const matchedCategory = categoryLookup?.get(String(transaction.categoryId ?? "").trim().toLowerCase()) ?? categoryLookup?.get(
             String(transaction.category || transaction.categoryId || "")
               .trim()
               .toLowerCase(),
           );
-           const iconKey = matchedCategory?.icon || presentation.icon;
+          const iconKey = transaction.categoryIcon || matchedCategory?.icon || presentation.icon;
           const iconPath =
             getIconPathByKey(iconKey) || getIconPathByKey("cash") || "";
-          const categoryColor = matchedCategory?.color || theme.palette.primary.main;
+          const categoryColor = transaction.categoryColor || matchedCategory?.color || theme.palette.primary.main;
           const iconContainerStyle = {
             backgroundColor: alpha(categoryColor, 0.12),
             color: categoryColor,
@@ -93,7 +97,7 @@ export default function DashboardRecentTransactionsSection({
                 </div>
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold" style={{ color: theme.palette.text.primary }}>
-                       {transaction.categoryLabelSnapshot || transaction.category || "Transaction"}
+                       {transaction.categoryLabelSnapshot || transaction.categoryName || transaction.category || "Transaction"}
                   </div>
                   <div className="text-xs" style={{ color: theme.palette.text.secondary }}>
                       {presentation.label}

@@ -26,3 +26,5 @@ export const mockCategoriesData: CategoryRecord[] = [
   { id: 17, name: 'Real Estate Investment', type: 'expense', icon: 'home', color: '#34D399', isSystem: true },
   { id: 18, name: 'Retirement Savings', type: 'expense', icon: 'cash', color: '#14B8A6', isSystem: true },
 ].map((category) => withAuditFields(category, 1));
+
+export const mockCategoriesStore = [...mockCategoriesData];

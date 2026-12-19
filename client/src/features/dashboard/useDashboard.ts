@@ -1,46 +1,65 @@
 import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNotificationStore } from '../../store/notificationStore';
 import { getCategories } from '../categories/categories.api';
-import { getFinancialAccounts } from '../accounts/financialAccounts.api';
-import { getGoals } from '../goals/goals.api';
-import { getInvestmentAssetTaxonomy } from '../investments/api/investmentAssetTaxonomy.api';
-import { getInvestments } from '../investments/api/investments.api';
-import { getTransactions } from '../transactions/transactions.api';
+import { getFinancialAccounts, getFinancialAccountById } from '../accounts/financialAccounts.api';
+import { getGoals, getGoalById } from '../goals/goals.api';
+import transactionApi from '../transactions/transactions.api';
+import { getDashboardAnalytics } from './dashboard.api';
+
+export const useDashboardAnalytics = () => useQuery({
+  queryKey: ['dashboard', 'analytics'],
+  queryFn: getDashboardAnalytics,
+});
+
+export const useDashboardEditDetails = () => {
+  const queryClient = useQueryClient();
+  return {
+    loadAccount: (id: string | number) => queryClient.fetchQuery({
+      queryKey: ['financial-accounts', String(id)],
+      queryFn: () => getFinancialAccountById(String(id)),
+      staleTime: 0,
+    }),
+    loadGoal: (id: string | number) => queryClient.fetchQuery({
+      queryKey: ['goal', String(id)],
+      queryFn: () => getGoalById(String(id)),
+      staleTime: 0,
+    }),
+  };
+};
 
 const loadDashboardPageData = async () => {
-  const [transactionsResult, goalsResult, categoriesResult, accountsResult, investmentsResult, taxonomyNodesResult] = await Promise.allSettled([
-    getTransactions(),
-    getGoals(),
-    getCategories(),
-    getFinancialAccounts(),
-    getInvestments(),
-    getInvestmentAssetTaxonomy(),
-  ]);
-
-  const transactions =
-    transactionsResult.status === 'fulfilled' ? transactionsResult.value : [];
-  const goals = goalsResult.status === 'fulfilled' ? goalsResult.value : [];
-  const categories =
-    categoriesResult.status === 'fulfilled' ? categoriesResult.value : [];
-  const accounts =
-    accountsResult.status === 'fulfilled' ? accountsResult.value : [];
-  const investments =
-    investmentsResult.status === 'fulfilled' ? investmentsResult.value?.data : [];
-  const taxonomyNodes =
-    taxonomyNodesResult.status === 'fulfilled' ? taxonomyNodesResult.value : [];
-
+  const page = await transactionApi.getPage({ page: 1, limit: 10, sortBy: 'date', sortDirection: 'desc' });
+  if (!Array.isArray(page?.data)) throw new Error('Failed to load recent transactions');
   return {
-    transactions: Array.isArray(transactions) ? transactions : [],
-    transactionsUnavailable: transactionsResult.status === 'rejected' || !Array.isArray(transactionsResult.value),
-    goals: Array.isArray(goals) ? goals : [],
-    goalsUnavailable: goalsResult.status === 'rejected' || !Array.isArray(goalsResult.value),
-    categories: Array.isArray(categories) ? categories : [],
-    accounts: Array.isArray(accounts) ? accounts : [],
-    accountsUnavailable: accountsResult.status === 'rejected' || !Array.isArray(accountsResult.value),
-    investments: Array.isArray(investments) ? investments : [],
-    taxonomyNodes: Array.isArray(taxonomyNodes) ? taxonomyNodes : [],
+    transactions: page.data,
   };
+};
+
+export const useDashboardPrerequisites = () => {
+  const queryClient = useQueryClient();
+  const loadCategories = () => queryClient.fetchQuery({
+    queryKey: ['categories'], queryFn: async () => {
+      const categories = await getCategories();
+      if (!Array.isArray(categories)) throw new Error('Failed to load categories');
+      return categories;
+    }, staleTime: 30_000,
+  });
+  const loadAccounts = () => queryClient.fetchQuery({
+    queryKey: ['financial-accounts'], queryFn: async () => {
+      const accounts = await getFinancialAccounts();
+      if (!Array.isArray(accounts)) throw new Error('Failed to load financial accounts');
+      return accounts;
+    }, staleTime: 30_000,
+  });
+  const loadGoals = () => queryClient.fetchQuery({
+    queryKey: ['goals'], queryFn: async () => {
+      const goals = await getGoals();
+      if (!Array.isArray(goals)) throw new Error('Failed to load goals');
+      return goals;
+    }, staleTime: 30_000,
+  });
+  return { loadCategories, loadAccounts, loadGoals };
 };
 
 export const useDashboard = () => {

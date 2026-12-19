@@ -1,5 +1,8 @@
-import { InvestmentEventType, type Prisma } from '@prisma/client';
-import { adjustRecordedValue } from '../investment-cash-flow';
+import type { Prisma } from '@prisma/client';
+import { BadRequestException } from '@nestjs/common';
+import { InvestmentCalculationEngine } from '../calculation/investment-calculation.engine';
+
+const calculationEngine = new InvestmentCalculationEngine();
 
 export async function syncInvestmentDerivedValues(
   transaction: Prisma.TransactionClient,
@@ -17,33 +20,11 @@ export async function syncInvestmentDerivedValues(
     ?? investment.assetTypeRef?.accountingTreatment
     ?? 'INVESTMENT';
   const asOf = new Date();
-  const [contributions, withdrawals, income, benefits, latestEvent, latestSnapshot] = await Promise.all([
-    transaction.investmentEvent.aggregate({
-      where: {
-        investmentId,
-        status: 'CONFIRMED',
-        eventDate: { lte: asOf },
-        eventType: { in: treatment === 'INSURANCE_SAVINGS'
-          ? [InvestmentEventType.CONTRIBUTION, InvestmentEventType.OPENING_BALANCE, InvestmentEventType.PREMIUM]
-          : [InvestmentEventType.CONTRIBUTION, InvestmentEventType.OPENING_BALANCE] },
-      },
-      _sum: { amount: true },
-    }),
-    transaction.investmentEvent.aggregate({
-      where: { investmentId, status: 'CONFIRMED', eventDate: { lte: asOf }, eventType: 'WITHDRAWAL_PRINCIPAL' },
-      _sum: { amount: true },
-    }),
-    transaction.investmentEvent.aggregate({
-      where: { investmentId, status: 'CONFIRMED', eventDate: { lte: asOf }, eventType: { in: ['INCOME_CREDIT', 'OPENING_INCOME_CREDIT'] } },
-      _sum: { amount: true },
-    }),
-    transaction.investmentEvent.aggregate({
-      where: { investmentId, status: 'CONFIRMED', eventDate: { lte: asOf }, eventType: 'BENEFIT_RECEIPT' },
-      _sum: { amount: true },
-    }),
-    transaction.investmentEvent.findFirst({
+  const [events, latestSnapshot] = await Promise.all([
+    transaction.investmentEvent.findMany({
       where: { investmentId, status: 'CONFIRMED', eventDate: { lte: asOf } },
       orderBy: [{ eventDate: 'desc' }, { id: 'desc' }],
+      select: { eventType: true, eventDate: true, status: true, amount: true },
     }),
     transaction.valuationSnapshot.findFirst({
       where: { investmentId, snapshotDate: { lte: asOf } },
@@ -51,44 +32,30 @@ export async function syncInvestmentDerivedValues(
     }),
   ]);
 
-  const principalIn = contributions._sum.amount?.toNumber() ?? 0;
-  const principalOut = withdrawals._sum.amount?.toNumber() ?? 0;
-  const incomeAmount = income._sum.amount?.toNumber() ?? 0;
-  const totalInvested = treatment === 'PROTECTION_EXPENSE' ? 0
-    : !latestEvent && !ledgerChanged ? Number(investment.totalInvested ?? 0)
-    : treatment === 'INSURANCE_SAVINGS' ? principalIn : principalIn - principalOut;
-  const fallbackValue = treatment === 'INVESTMENT'
-    ? Math.max(0, totalInvested + incomeAmount - (benefits._sum.amount?.toNumber() ?? 0))
-    : 0;
-  const subsequentEvents = latestSnapshot && treatment === 'INVESTMENT'
-    ? await transaction.investmentEvent.findMany({
-        where: {
-          investmentId,
-          status: 'CONFIRMED',
-          eventDate: { gt: latestSnapshot.snapshotDate, lte: asOf },
-        },
-        select: { eventType: true, eventDate: true, status: true, amount: true },
-      })
-    : [];
-  const snapshotValue = latestSnapshot
-    ? adjustRecordedValue(
-        latestSnapshot.marketValue,
-        latestSnapshot.snapshotDate,
-        asOf,
-        subsequentEvents.map((event) => ({ ...event, amount: event.amount?.toNumber() ?? null })),
-        treatment,
-      )
-    : null;
+  const position = calculationEngine.resolvePosition({
+    holding: {
+      accountingTreatment: treatment,
+      status: investment.status,
+      legacyNetInvested: events.length === 0 && !ledgerChanged ? Number(investment.totalInvested ?? 0) : 0,
+      capitalHistoryComplete: true,
+    },
+    events: events.map((event) => ({ ...event, amount: event.amount?.toNumber() ?? null })),
+    snapshots: latestSnapshot ? [latestSnapshot] : [],
+  }, asOf);
+  if (position.valuation.value == null || position.flows.incompleteAmountCount > 0) {
+    throw new BadRequestException(`Investment ${investmentId}: derived values cannot be synchronized from incomplete financial evidence.`);
+  }
+  const snapshotBacked = position.valuation.basis === 'SNAPSHOT' || position.valuation.basis === 'SNAPSHOT_ADJUSTED';
 
   await transaction.investment.update({
     where: { id: investmentId },
     data: {
-      totalInvested,
-      currentValue: treatment === 'PROTECTION_EXPENSE' ? 0 : snapshotValue?.value ?? fallbackValue,
-      currentValueSource: latestSnapshot && treatment !== 'PROTECTION_EXPENSE'
-        ? (snapshotValue?.adjusted ? 'estimated' : 'valuation_snapshot')
-        : latestEvent ? 'manual' : null,
-      lastValuationAt: latestSnapshot?.snapshotDate ?? latestEvent?.eventDate ?? null,
+      totalInvested: position.netInvested,
+      currentValue: position.valuation.value,
+      currentValueSource: snapshotBacked
+        ? position.valuation.basis === 'SNAPSHOT_ADJUSTED' ? 'estimated' : 'valuation_snapshot'
+        : events.length ? 'manual' : null,
+      lastValuationAt: position.valuation.snapshotDate ?? events[0]?.eventDate ?? null,
     },
   });
 }

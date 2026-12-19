@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, ConflictException } from '@nestjs/common';
+import { calculateFinancialMovement, getAccountCashMovement } from './financial-movement';
 import {
   InvestmentEventSource,
   InvestmentEventStatus,
@@ -36,6 +37,12 @@ export class TransactionsService {
 
   async findAll(userId: number) {
     return this.repository.findAll(userId);
+  }
+
+  async getFinancialMovementSummary(
+    userId: number, accounts: Awaited<ReturnType<FinancialAccountsService['findAll']>>, asOf: Date,
+  ) {
+    return calculateFinancialMovement(await this.repository.findAll(userId), accounts, asOf);
   }
 
   async findPage(userId: number, query: TransactionListQuery) {
@@ -77,10 +84,7 @@ export class TransactionsService {
 
       for (const transaction of ledger) {
         const amount = Number(transaction.amount || 0);
-        const debitAmount = ['EXPENSE', 'TRANSFER', 'INVESTMENT'].includes(transaction.type) &&
-          transaction.sourceAccountId === accountId ? amount : 0;
-        const creditAmount = ['INCOME', 'TRANSFER', 'INVESTMENT'].includes(transaction.type) &&
-          transaction.destinationAccountId === accountId ? amount : 0;
+        const { debitAmount, creditAmount } = getAccountCashMovement({ ...transaction, amount }, accountId);
         const timestamp = new Date(transaction.date).getTime();
         balance += creditAmount - debitAmount;
         amountByTransactionId.set(transaction.id, { debitAmount, creditAmount, balanceAfter: balance });

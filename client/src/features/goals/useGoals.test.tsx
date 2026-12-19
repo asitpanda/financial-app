@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import goalApi from './goals.api';
+import apiClient from '../../api/client';
 import transactionApi from '../transactions/transactions.api';
 import { useNotificationStore } from '../../store/notificationStore';
 import {
@@ -24,10 +25,25 @@ const createWrapper = (queryClient = new QueryClient({
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('goal hooks', () => {
+describe('useGoals', () => {
+  it('retains older goal-linked transactions beyond the first page for contribution history', async () => {
+    vi.spyOn(goalApi, 'getAll').mockResolvedValue([]);
+    const first = Array.from({ length: 100 }, (_, id) => ({ id: String(id), goalId: null, amount: 1 }));
+    const older = { id: 'older', goalId: 7, amount: 50 };
+    const get = vi.spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({ data: { data: first, pagination: { page: 1, hasNextPage: true } } } as never)
+      .mockResolvedValueOnce({ data: { data: [older], pagination: { page: 2, hasNextPage: false } } } as never);
+    const { result } = renderHook(() => useGoalPageData(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.transactions).toEqual([...first, older]);
+    expect(result.current.error).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it('loads page data and normalizes non-array responses', async () => {
     vi.spyOn(goalApi, 'getAll').mockResolvedValue(null as never);
-    vi.spyOn(transactionApi, 'getAll').mockResolvedValue([] as never);
+    vi.spyOn(transactionApi, 'getHistory').mockResolvedValue([] as never);
 
     const { result } = renderHook(() => useGoalPageData(), { wrapper: createWrapper() });
 
@@ -40,7 +56,7 @@ describe('goal hooks', () => {
   it('notifies on page-data failure and exposes the original error', async () => {
     const failure = new Error('Network unavailable');
     vi.spyOn(goalApi, 'getAll').mockRejectedValue(failure);
-    vi.spyOn(transactionApi, 'getAll').mockResolvedValue([] as never);
+    vi.spyOn(transactionApi, 'getHistory').mockResolvedValue([] as never);
     const pushNotification = vi.spyOn(useNotificationStore.getState(), 'pushNotification');
 
     const { result } = renderHook(() => useGoalPageData(), { wrapper: createWrapper() });

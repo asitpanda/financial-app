@@ -12,11 +12,6 @@ import { InvestmentBenefitsService } from './investment-benefits.service';
 export class InvestmentBenefitsController {
   constructor(private readonly service: InvestmentBenefitsService) {}
 
-  @Get('investment-benefits')
-  findAll(@CurrentUserId() userId: number) {
-    return this.service.findAll(userId);
-  }
-
   @Get('investments/:investmentId/benefits')
   findAllByInvestment(
     @Param('investmentId', ParseIntPipe) investmentId: number,

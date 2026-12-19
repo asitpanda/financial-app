@@ -71,11 +71,11 @@ export class InvestmentDashboardSummaryDto {
   @ApiProperty()
   totalCurrentValue: number;
 
-  @ApiProperty()
-  totalReturn: number;
+  @ApiProperty({ type: Number, nullable: true })
+  totalReturn: number | null;
 
-  @ApiProperty()
-  returnPercentage: number;
+  @ApiProperty({ type: Number, nullable: true })
+  returnPercentage: number | null;
 
   // Current value from INSURANCE_SAVINGS products that have a meaningful current value.
   @ApiProperty()

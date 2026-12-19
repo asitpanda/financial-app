@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { ICategoryDataSourcePort } from './category.datasource.port';
-import { mockCategoriesData } from '../../mockdata';
+import { mockCategoriesStore as mockCategories } from '../../mockdata/categories';
 import type { CategoryRecord } from '../category.types';
 import { CreateCategoryDto } from '../dto/create-category.dto';
 import { UpdateCategoryDto } from '../dto/update-category.dto';
 
-let mockCategories = [...mockCategoriesData];
 const nextCategoryId = () => (mockCategories.length ? Math.max(...mockCategories.map((category) => category.id)) + 1 : 1);
 
 @Injectable()

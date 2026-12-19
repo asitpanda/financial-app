@@ -8,9 +8,7 @@ import {
   Delete,
   Query,
   ParseIntPipe,
-  ParseEnumPipe,
 } from '@nestjs/common';
-import { TransactionType } from '@prisma/client';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { TransactionsService } from './transactions.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
@@ -45,22 +43,10 @@ export class TransactionsController {
     return this.transactionsService.recordWithdrawal(recordWithdrawalDto, userId);
   }
 
-  @Get('list')
+  @Get()
   @ApiOperation({ summary: 'Get a paginated transaction activity or account statement list' })
   findPage(@CurrentUserId() userId: number, @Query() query: TransactionListQueryDto) {
     return this.transactionsService.findPage(userId, query);
-  }
-
-  @Get()
-  @ApiOperation({ summary: 'Get all transactions' })
-  findAll(
-    @CurrentUserId() userId: number,
-    @Query('type', new ParseEnumPipe(TransactionType, { optional: true })) type?: string,
-  ) {
-    if (type) {
-      return this.transactionsService.findByType(userId, type as TransactionType);
-    }
-    return this.transactionsService.findAll(userId);
   }
 
   @Get('date-range')

@@ -37,6 +37,7 @@ const getMetadataQueryOptions = {
 } as const;
 
 const invalidateInvestmentSummaryQueries = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: ['financial-accounts'] });
   queryClient.invalidateQueries({ queryKey: ['investments'] });
   queryClient.invalidateQueries({ queryKey: ['investments', 'dashboard'], exact: true });
   queryClient.invalidateQueries({ queryKey: ['investments', 'reference-data'], exact: true });
@@ -63,10 +64,10 @@ export const useInvestmentSummaryData = (params: InvestmentListParams = { page: 
 
 export const useInvestments = () => useInvestmentSummaryData();
 
-export const useInvestment = (id: string | number) => {
+export const useInvestment = (id: string | number, portfolioValuation = false) => {
   return useQuery({
-    queryKey: ['investment', Number(id)],
-    queryFn: () => investmentApi.getById(id),
+    queryKey: portfolioValuation ? ['investment', Number(id), 'portfolio'] : ['investment', Number(id)],
+    queryFn: () => portfolioValuation ? investmentApi.getById(id, true) : investmentApi.getById(id),
     enabled: Boolean(id),
   });
 };
@@ -125,7 +126,15 @@ export const useInvestmentReferenceData = () => {
     queryFn: async () => {
       const [taxonomyNodes, accounts, metadata] = await Promise.all([
         investmentAssetTaxonomyApi.getAll(),
-        getFinancialAccounts(),
+        queryClient.fetchQuery({
+          queryKey: ['financial-accounts'],
+          queryFn: async () => {
+            const accounts = await getFinancialAccounts();
+            if (!Array.isArray(accounts)) throw new Error('Failed to load financial accounts');
+            return accounts;
+          },
+          staleTime: 30_000,
+        }),
         queryClient.fetchQuery(getMetadataQueryOptions),
       ]);
 

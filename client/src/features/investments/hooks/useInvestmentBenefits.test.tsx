@@ -7,7 +7,6 @@ import {
   useCreateInvestmentBenefit,
   useDeleteInvestmentBenefit,
   useInvestmentBenefit,
-  useInvestmentBenefits,
   useInvestmentBenefitsByInvestment,
   useQuickRealizeInvestmentBenefit,
   useRealizeInvestmentBenefit,
@@ -22,21 +21,17 @@ const createWrapper = (queryClient: QueryClient) =>
 afterEach(() => vi.restoreAllMocks());
 
 describe("useInvestmentBenefits", () => {
-  it("loads all, investment-scoped, and individual benefits", async () => {
-    const getAll = vi.spyOn(investmentBenefitsApi, "getAll").mockResolvedValue([{ id: 1 }] as never);
+  it("loads investment-scoped and individual benefits", async () => {
     const getByInvestmentId = vi.spyOn(investmentBenefitsApi, "getByInvestmentId").mockResolvedValue([{ id: 2 }] as never);
     const getById = vi.spyOn(investmentBenefitsApi, "getById").mockResolvedValue({ id: 3 } as never);
     const queryClient = new QueryClient();
     const wrapper = createWrapper(queryClient);
 
-    const all = renderHook(() => useInvestmentBenefits(), { wrapper });
     const byInvestment = renderHook(() => useInvestmentBenefitsByInvestment("7"), { wrapper });
     const benefit = renderHook(() => useInvestmentBenefit("7", "3"), { wrapper });
 
-    await waitFor(() => expect(all.result.current.data).toEqual([{ id: 1 }]));
     await waitFor(() => expect(byInvestment.result.current.data).toEqual([{ id: 2 }]));
     await waitFor(() => expect(benefit.result.current.data).toEqual({ id: 3 }));
-    expect(getAll).toHaveBeenCalledOnce();
     expect(getByInvestmentId).toHaveBeenCalledWith("7");
     expect(getById).toHaveBeenCalledWith("7", "3");
   });
@@ -49,7 +44,7 @@ describe("useInvestmentBenefits", () => {
 
     renderHook(() => useInvestmentBenefitsByInvestment("", true), { wrapper });
     renderHook(() => useInvestmentBenefit("7", "", true), { wrapper });
-    renderHook(() => useInvestmentBenefits(false), { wrapper });
+    renderHook(() => useInvestmentBenefitsByInvestment("7", false), { wrapper });
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getByInvestmentId).not.toHaveBeenCalled();
@@ -88,5 +83,6 @@ describe("useInvestmentBenefits", () => {
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard"] });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investment", 7] });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investment-benefits"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["investments"] });
   });
 });

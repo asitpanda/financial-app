@@ -65,7 +65,10 @@ export default function CategoryFormDrawer({
 }: CategoryFormDrawerProps) {
   const theme = useTheme();
   const [localSubmitError, setLocalSubmitError] = React.useState("");
-  const { data: categories = [] } = useCategories();
+  const categoryQuery = useCategories();
+  const categories = Array.isArray(categoryQuery.data) ? categoryQuery.data : [];
+  const categoriesUnavailable = categoryQuery.isError || (categoryQuery.isSuccess && !Array.isArray(categoryQuery.data));
+  const categoriesPending = categoryQuery.isLoading || categoryQuery.isFetching;
   const currentCategoryName = initialValues?.name?.trim().toLowerCase() || "";
   const existingCategoryNames = useMemo<string[]>(
     () => categories.map((category) => category?.name?.trim().toLowerCase()).filter((name): name is string => Boolean(name)),
@@ -126,6 +129,7 @@ export default function CategoryFormDrawer({
     CATEGORY_ICON_OPTIONS[0];
 
   const submit = handleSubmit(async (values) => {
+    if (categoriesUnavailable || categoriesPending) return;
     setLocalSubmitError("");
     const resolvedIcon = values.icon?.trim() || DEFAULT_ICON_BY_TYPE[values.type] || "cart";
     const result = await onSubmit?.({
@@ -147,7 +151,7 @@ export default function CategoryFormDrawer({
       <Button type="button" variant="outlined" onClick={onClose}>
         Cancel
       </Button>
-      <Button type="button" variant="contained" onClick={submit}>
+      <Button type="button" variant="contained" onClick={submit} disabled={categoriesUnavailable || categoriesPending}>
         {submitLabel}
       </Button>
     </Box>
@@ -171,6 +175,8 @@ export default function CategoryFormDrawer({
         }}
       >
         <Stack spacing={1.5}>
+          {categoriesUnavailable ? <Alert severity="error" action={<Button onClick={() => categoryQuery.refetch()}>Retry categories</Button>}>Categories could not be loaded.</Alert> : null}
+          {categoriesPending ? <Alert severity="info" role="status">Loading categories...</Alert> : null}
           {resolvedSubmitError ? <Alert severity="error">{resolvedSubmitError}</Alert> : null}
 
           <LabeledTextField

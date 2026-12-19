@@ -5,6 +5,7 @@ import { CreateTransactionDto } from '../dto/create-transaction.dto';
 import { UpdateTransactionDto } from '../dto/update-transaction.dto';
 import { mockTransactionsStore as mockTransactions } from '../../mockdata/transactions';
 import { mockGoalsStore } from '../../mockdata/goals';
+import { mockCategoriesStore } from '../../mockdata/categories';
 import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
 import { mockInvestmentEventsStore, mockInvestmentsStore } from '../../mockdata/financial-state';
 import type { TransactionRecord } from '../transaction.types';
@@ -82,7 +83,21 @@ export class TransactionMockRepository implements ITransactionDataSourcePort {
       return (leftValue - rightValue) * direction || (left.id - right.id) * direction;
     });
     const offset = (query.page - 1) * query.limit;
-    return { items: matching.slice(offset, offset + query.limit).map(withInvestmentContext), total: matching.length };
+    return {
+      items: matching.slice(offset, offset + query.limit).map((transaction) => {
+        const category = mockCategoriesStore.find((item) =>
+          item.id === transaction.categoryId && item.userId === userId)
+          ?? mockCategoriesStore.find((item) => item.userId === userId &&
+            item.name.trim().toLowerCase() === transaction.categoryLabelSnapshot?.trim().toLowerCase());
+        return {
+          ...withInvestmentContext(transaction),
+          categoryName: category?.name ?? null,
+          categoryIcon: category?.icon ?? null,
+          categoryColor: category?.color ?? null,
+        };
+      }),
+      total: matching.length,
+    };
   }
 
   async findAllForAccount(userId: number, accountId: number): Promise<TransactionRecord[]> {

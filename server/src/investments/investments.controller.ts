@@ -23,7 +23,7 @@ export class InvestmentsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get paginated investment summary rows' })
+  @ApiOperation({ summary: 'Get paginated investment summary rows', description: 'InvestmentCalculationEngine supplies the same positions as Investments widgets and portfolio detail: ordinary no-snapshot values include opening and subsequent retained income; valid snapshots take precedence. Rows retain gross contributed/received amounts, nullable P/L and savings-insurance funding estimates. Incomplete valuation evidence produces an explicit error. Filtering, pagination and page-scoped fact loading remain unchanged; no mixed-currency aggregation or persisted valuation update is performed.' })
   @ApiOkResponse({ type: InvestmentSummaryPageResponseDto })
   findAll(@CurrentUserId() userId: number, @Query() query: InvestmentListQueryDto) {
     return this.investmentsService.findPage(userId, query);
@@ -31,8 +31,8 @@ export class InvestmentsController {
 
   @Get('dashboard')
   @ApiOperation({
-    summary: 'Get widget-level dashboard analytics for investments',
-    description: 'Investments-only runtime valuation: every non-protection holding uses its valid latest snapshot, otherwise contributions/premiums minus actual withdrawals and benefits, floored at zero. Estimates are not guaranteed surrender or market values and are not persisted. Settled holdings have zero remaining value. Main Dashboard and default detail behavior remain unchanged. Allocation and growth exclude closed holdings; lifetime KPIs include closed cash history. Protection, expected benefits, coverage and future/unconfirmed activity are excluded from wealth and performance. lifetimePerformance groups recorded history by currency with partial coverage; P/L and return remain nullable for missing capital or verified settlement evidence, not missing policy snapshots. unresolvedInvestmentIds identifies affected holdings. Growth preserves nullable contracts for insufficient evidence. Upcoming maturity uses recorded expected benefits due through day 90 with recorded/unrecorded counts. Contribution schedule reports current-month recurring occurrences; opening capital/income and actual benefit receipts remain separate activity fields.',
+    summary: 'Get Investments dashboard widget payloads',
+    description: 'Calculation version 2 uses InvestmentCalculationEngine for current positions and dated widget valuations. Ordinary no-snapshot estimates include confirmed opening and subsequent retained income, not as capital or external receipts. Valid snapshots take precedence and include eligible subsequent activity; savings-insurance policy is unchanged. Incomplete current valuation evidence produces an explicit error. lifetimePerformance supplies the four KPI cards. Each widgets node maps to one Investments UI widget: portfolioGrowth, contributionSchedule, assetTypePerformance, insurancePosition, capitalDeployment, wealthGrowthBreakdown and maturityBenefitOutlook. Closed holdings have zero remaining wealth; incomplete capital/settlement evidence leaves P/L unavailable. Asset-type and category rows return null returnAmount if any included holding has unavailable engine P/L, and null returnPercentage for unavailable P/L or zero capital. Expected benefits and protection coverage do not increase actual wealth. Grid, default/portfolio detail, performance history and main Dashboard investment analytics use the same engine.',
   })
   getDashboardAnalytics(@CurrentUserId() userId: number) {
     return this.investmentsService.getDashboardAnalytics(userId);
@@ -46,17 +46,18 @@ export class InvestmentsController {
   }
 
   @Get(':id/performance')
-  @ApiOperation({ summary: 'Get investment performance history' })
+  @ApiOperation({ summary: 'Get investment performance history', description: 'InvestmentCalculationEngine resolves each confirmed-event or valid-snapshot date, matching detail. valuationMode=portfolio remains accepted but no longer changes calculations. Opening and subsequent retained income are included in ordinary no-snapshot estimates. Missing valuation evidence produces an explicit error; P/L and return remain nullable when evidence or denominator is insufficient.' })
   @ApiOkResponse({ type: InvestmentPerformanceResponseDto })
   getPerformance(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number, @Query('valuationMode') valuationMode?: string) {
     return valuationMode === 'portfolio' ? this.investmentsService.getPerformance(id, userId, true) : this.investmentsService.getPerformance(id, userId);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get an investment by ID' })
+  @ApiOperation({ summary: 'Get an investment by ID', description: 'InvestmentCalculationEngine supplies the same current position and nullable P/L as Investments widgets, paginated rows and history. valuationMode=portfolio remains accepted but no longer changes calculations. Ordinary no-snapshot estimates include opening and subsequent retained income; snapshots remain authoritative. Incomplete valuation evidence produces an explicit error.' })
   @ApiOkResponse({ type: InvestmentDetailResponseDto })
-  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number) {
-    return this.investmentsService.findOne(id, userId);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUserId() userId: number, @Query('valuationMode') valuationMode?: string) {
+    return valuationMode === 'portfolio' ? this.investmentsService.findDetailShell(id, userId, true)
+      : this.investmentsService.findOne(id, userId);
   }
 
   @Patch(':id')

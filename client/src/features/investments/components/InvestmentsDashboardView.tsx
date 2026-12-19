@@ -27,13 +27,12 @@ import Icon from "@mdi/react";
 import { mdiChevronRight, mdiBriefcaseOutline, mdiWalletPlusOutline, mdiBankTransferIn, mdiChartLine, mdiTrendingUp, mdiTrendingDown } from "@mdi/js";
 import type { Investment } from "../types/investment.types";
 import type { InvestmentAssetTaxonomyNode } from "../types/investmentAssetTaxonomy.types";
-import type { InvestmentDashboardWidgetResponse } from "../types/investment.types";
+import type { InvestmentDashboardWidgetResponse, InvestmentContributionScheduleProgress } from "../types/investment.types";
 import type { GridColDef, GridSortModel } from "@mui/x-data-grid";
 import type {
   InvestmentAllocationSegment,
   InvestmentCategoryPerformanceRow,
   InvestmentContributionViewItem,
-  InvestmentDashboardKpis,
   InvestmentPortfolioGrowthPoint,
   InvestmentCapitalDeploymentPoint,
 } from "../investments.selectors";
@@ -41,7 +40,9 @@ import type { InvestmentSummaryPagination } from "../types/investment.types";
 
 interface InvestmentDashboardViewProps {
   investments: Investment[];
-  portfolioInvestments?: Investment[];
+  insurancePolicies?: Investment[];
+  maturityInvestments?: Investment[];
+  paymentInvestments?: Investment[];
   analyticsLoading?: boolean;
   analyticsError?: string;
   benefitsLoading?: boolean;
@@ -51,10 +52,9 @@ interface InvestmentDashboardViewProps {
   isDrillMode: boolean;
   onDrillYear: (label: string) => void;
   onResetDrill: () => void;
-  dashboardKpis: InvestmentDashboardKpis;
   lifetimePerformance?: InvestmentDashboardWidgetResponse["lifetimePerformance"];
   wealthGrowthBreakdown?: InvestmentDashboardWidgetResponse["widgets"]["wealthGrowthBreakdown"];
-  contributionSchedule?: InvestmentDashboardWidgetResponse["widgets"]["contributionSchedule"];
+  contributionSchedule?: InvestmentContributionScheduleProgress;
   categoryBreakdown: InvestmentAllocationSegment[];
   categoryPerformanceRows: InvestmentCategoryPerformanceRow[];
   categorySubBreakdown: InvestmentAllocationSegment[];
@@ -93,7 +93,9 @@ interface InvestmentDashboardViewProps {
 
 export default function InvestmentsDashboardView({
   investments,
-  portfolioInvestments = investments,
+  insurancePolicies = [],
+  maturityInvestments = [],
+  paymentInvestments = [],
   analyticsLoading = false,
   analyticsError = '',
   benefitsLoading = false,
@@ -157,12 +159,9 @@ export default function InvestmentsDashboardView({
   const widgetContentSx = {
     pr: { lg: 0.5 },
   } as const;
-  const lifetimeSummary =
-    lifetimePerformance?.length === 1 ? lifetimePerformance[0] : null;
+  const lifetimeSummary = lifetimePerformance;
   const lifetimeUnavailableReason =
-    lifetimePerformance && lifetimePerformance.length > 1
-      ? "Lifetime totals are unavailable because multiple currencies cannot be combined."
-      : "Lifetime totals are unavailable because recorded investment history is missing.";
+    "Lifetime totals are unavailable because recorded investment history is missing.";
   const lifetimeHistoryInfo =
     lifetimeSummary?.historyQuality === "partial"
       ? "Recorded history is partial; older contributions or receipts may be missing."
@@ -238,7 +237,7 @@ export default function InvestmentsDashboardView({
     ? contributionSchedule?.nextMonthCashNeeded
     : contributionSchedule?.cashNeeded;
   const selectedMonthLabel = paymentPeriod === "next" ? nextMonthLabel : scheduleMonthLabel;
-  const paymentHoldings = new Map(portfolioInvestments.map((investment) => [String(investment.id), investment]));
+  const paymentHoldings = new Map(paymentInvestments.map((investment) => [String(investment.id), investment]));
 
   useEffect(() => {
     if (!focusedAssetIds || !focusedSectionRef.current) {
@@ -767,7 +766,7 @@ export default function InvestmentsDashboardView({
         {assetTypePerformanceCard}
 
         <InsurancePositionWidget
-          investments={portfolioInvestments}
+          investments={insurancePolicies}
           taxonomyNodes={taxonomyNodes}
           formatCurrency={formatCurrency}
           onSelectPolicies={(investmentIds, title, description) =>
@@ -832,7 +831,7 @@ export default function InvestmentsDashboardView({
           </SectionCard>
         ) : (
           <UpcomingMaturitiesBenefitsCard
-            investments={portfolioInvestments}
+            investments={maturityInvestments}
             formatCurrency={formatCurrency}
             onSelectInvestment={(investmentId, name) =>
               focusAssets([investmentId], name, "Focused from Maturity & Benefit Outlook.")

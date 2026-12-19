@@ -1,31 +1,22 @@
 // @ts-nocheck
-import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Box } from "@mui/material";
+import React, { useMemo, useState } from "react";
+import { Alert, Box, Button } from "@mui/material";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotificationStore } from "../../store/notificationStore";
-import { useDashboard } from "./useDashboard";
+import { useDashboard, useDashboardAnalytics, useDashboardEditDetails, useDashboardPrerequisites } from "./useDashboard";
 import AddTransactionModal from "../transactions/components/TransactionsAddEditDrawer";
 import GoalFormDrawer from "../goals/components/GoalFormDrawer";
 import CategoryFormDrawer from "../categories/components/CategoriesFormDrawer";
 import FinancialAccountFormDrawer from "../accounts/components/FinancialAccountFormDrawer";
 import InvestmentSaveDrawer from "../investments/components/InvestmentSaveDrawer";
-import { getFinancialAccounts } from "../accounts/financialAccounts.api";
 
 import { useSaveTransaction } from "../transactions/useTransactions";
 import { useSaveGoal } from "../goals/useGoals";
-import { createCategory } from "../categories/categories.api";
-import { useInvestmentDashboardAnalytics } from "../investments/hooks/useInvestments";
+import { useCreateCategory } from "../categories/useCategories";
 import { getRuntimeErrorMessage } from "../../utils/errorMessage";
 import { navigateTo } from "../../services/navigation";
 import {
-  getDashboardAccountOverviewRows,
-  getDashboardCashSummary,
-  getDashboardRetirementBucketSummary,
-  getDashboardActiveGoalsCount,
-  getDashboardCategoryLookup,
   getDashboardRecentTransactions,
-  getDashboardSortedGoals,
-  getDashboardVisibleGoals,
 } from "./dashboard.selectors";
 import DashboardAccountsSection from "./components/DashboardAccountsSection";
 import DashboardWealthProgressionSection from "./components/DashboardWealthProgressionSection";
@@ -41,17 +32,20 @@ const DASHBOARD_SUMMARY_ROW_HEIGHT = 380;
 
 export default function Dashboard({ onOpenTransactionsFromDashboard }) {
   const queryClient = useQueryClient();
-  const [transactions, setTransactions] = useState([]);
   const [goals, setGoals] = useState([]);
   const [categories, setCategories] = useState([]);
   const [accounts, setAccounts] = useState([]);
-  const [investments, setInvestments] = useState([]);
-  const investmentAnalytics = useInvestmentDashboardAnalytics();
+  const prerequisites = useDashboardPrerequisites();
+  const [pendingAction, setPendingAction] = useState(false);
+  const [retryAction, setRetryAction] = useState(null);
+  const dashboardAnalytics = useDashboardAnalytics();
+  const editDetails = useDashboardEditDetails();
 
   const {
     data: dashboardData,
     loading,
     error: dashboardQueryError,
+    reload,
   } = useDashboard();
   const [error, setError] = useState("");
   const [showAddTx, setShowAddTx] = useState(false);
@@ -66,77 +60,13 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
   );
   const saveGoalMutation = useSaveGoal();
   const saveTransactionMutation = useSaveTransaction();
+  const createCategoryMutation = useCreateCategory();
 
-  useEffect(() => {
-    if (!dashboardData) return;
-
-    setTransactions(
-      Array.isArray(dashboardData.transactions)
-        ? dashboardData.transactions.map((item) => ({
-            ...item,
-            category: item.category || item.categoryLabelSnapshot || "",
-          }))
-        : [],
-    );
-    setGoals(Array.isArray(dashboardData.goals) ? dashboardData.goals : []);
-    setCategories(
-      Array.isArray(dashboardData.categories) ? dashboardData.categories : [],
-    );
-    setAccounts(
-      Array.isArray(dashboardData.accounts) ? dashboardData.accounts : [],
-    );
-    setInvestments(
-      Array.isArray(dashboardData.investments) ? dashboardData.investments : [],
-    );
-  }, [dashboardData]);
-
-  useEffect(() => {
-    if (dashboardQueryError) {
-      setError("Failed to load dashboard");
-    }
-  }, [dashboardQueryError]);
-
-  const transactionCountByAccountId = useMemo(
-    () =>
-      transactions.reduce((acc, transaction) => {
-        const sourceId = Number(transaction.sourceAccountId);
-        if (!sourceId) return acc;
-        acc[sourceId] = (acc[sourceId] || 0) + 1;
-        return acc;
-      }, {}),
-    [transactions],
-  );
-
-  const accountOverviewRows = useMemo(() => {
-    return getDashboardAccountOverviewRows(accounts, transactionCountByAccountId);
-  }, [accounts, transactionCountByAccountId]);
-
-  const cashSummary = useMemo(
-    () => getDashboardCashSummary(accounts, dashboardData?.accountsUnavailable ?? false),
-    [accounts, dashboardData?.accountsUnavailable],
-  );
-  const retirementSummary = getDashboardRetirementBucketSummary(cashSummary, investmentAnalytics.data);
+  const retirementSummary = dashboardAnalytics.data?.widgets.retirementWealth;
 
   const recentTransactions = useMemo(() => {
-    return getDashboardRecentTransactions(transactions);
-  }, [transactions]);
-
-  const categoryLookup = useMemo(() => {
-    return getDashboardCategoryLookup(categories);
-  }, [categories]);
-
-  const sortedGoals = useMemo(() => {
-    return getDashboardSortedGoals(goals);
-  }, [goals]);
-
-  const visibleGoals = useMemo(
-    () => getDashboardVisibleGoals(sortedGoals),
-    [sortedGoals],
-  );
-
-  const activeGoalsCount = useMemo(() => {
-    return getDashboardActiveGoalsCount(goals);
-  }, [goals]);
+    return getDashboardRecentTransactions(dashboardData?.transactions ?? []);
+  }, [dashboardData]);
 
   const handleAddTransaction = async (payload) => {
     try {
@@ -181,17 +111,19 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     }
   };
 
-  const handleUpdateGoal = (goal) => {
-    setEditGoal(goal);
-    setShowGoalDrawer(true);
+  const handleUpdateGoal = async (goal) => {
+    try {
+      const detail = await editDetails.loadGoal(goal.id);
+      setEditGoal(detail);
+      setShowGoalDrawer(true);
+    } catch (error) {
+      pushNotification({ type: "error", message: getRuntimeErrorMessage(error, "Failed to load goal") });
+    }
   };
 
   const handleCreateCategory = async (payload) => {
     try {
-      const created = await createCategory(payload);
-      setCategories((prev) => [created, ...prev]);
-      // Bypasses useCreateCategory, so the Categories screen's cache needs a manual refresh
-      queryClient.invalidateQueries({ queryKey: ["categories"] });
+      await createCategoryMutation.mutateAsync(payload);
       setShowAddCategory(false);
       setError("");
       pushNotification({
@@ -209,51 +141,65 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     setShowAccountDrawer(true);
   };
 
-  const handleOpenEditAccount = (accountName) => {
-    const matchedAccount = accounts.find(
-      (account) =>
-        (account.displayName || account.institutionName || account.name) ===
-        accountName,
-    );
-
-    if (!matchedAccount) return;
-
-    setEditAccount(matchedAccount);
-    setShowAccountDrawer(true);
+  const handleOpenEditAccount = async (accountId) => {
+    try {
+      const detail = await editDetails.loadAccount(accountId);
+      setEditAccount(detail);
+      setShowAccountDrawer(true);
+    } catch (error) {
+      pushNotification({ type: "error", message: getRuntimeErrorMessage(error, "Failed to load account") });
+    }
   };
 
-  const handleAccountsUpdated = async () => {
-    try {
-      const nextAccounts = await getFinancialAccounts();
-      setAccounts(Array.isArray(nextAccounts) ? nextAccounts : []);
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
-      setError("");
-      pushNotification({
-        type: "success",
-        message: editAccount
-          ? "Account updated successfully"
-          : "Account added successfully",
-      });
-    } catch (error) {
-      pushNotification({
-        type: "error",
-        message: getRuntimeErrorMessage(error, "Failed to refresh accounts"),
-      });
-    }
+  const handleAccountsUpdated = () => {
+    queryClient.invalidateQueries({ queryKey: ["financial-accounts"] });
+    queryClient.invalidateQueries({ queryKey: ["investments", "reference-data"] });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
+    setError("");
+    pushNotification({
+      type: "success",
+      message: editAccount
+        ? "Account updated successfully"
+        : "Account added successfully",
+    });
   };
 
   const handleOpenTransactions = () => {
     if (typeof onOpenTransactionsFromDashboard !== "function") return;
 
     onOpenTransactionsFromDashboard({
-      prefetchedTransactions: transactions,
+      // This recent page is not a complete ledger; load the Transactions screen normally.
+      prefetchedTransactions: [],
       prefillFilter: null,
     });
   };
 
-  const handleOpenAddTransactionDrawer = () => {
-    if (categories.length === 0) {
+  const runPrerequisiteAction = async (action) => {
+    if (pendingAction) return;
+    setPendingAction(true);
+    setError("");
+    setRetryAction(null);
+    try {
+      await action();
+    } catch (error) {
+      const message = getRuntimeErrorMessage(error, "Failed to load form prerequisites. Please retry.");
+      setError(message);
+      setRetryAction(() => action);
+      pushNotification({ type: "error", message });
+    } finally {
+      setPendingAction(false);
+    }
+  };
+
+  const openTransaction = async () => {
+    const [nextCategories, nextAccounts, nextGoals] = await Promise.all([
+      prerequisites.loadCategories(), prerequisites.loadAccounts(), prerequisites.loadGoals(),
+    ]);
+    setCategories(nextCategories);
+    setAccounts(nextAccounts);
+    setGoals(nextGoals);
+    if (nextCategories.length === 0) {
       const message =
         "Add at least one category before creating a transaction.";
       setError(message);
@@ -261,7 +207,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
       return;
     }
 
-    if (accounts.length === 0) {
+    if (nextAccounts.length === 0) {
       const message =
         "Add at least one financial account before creating a transaction.";
       setError(message);
@@ -272,8 +218,11 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
     setShowAddTx(true);
   };
 
-  const handleOpenAddInvestmentDrawer = () => {
-    if (accounts.length === 0) {
+  const handleOpenAddTransactionDrawer = () => runPrerequisiteAction(openTransaction);
+
+  const openInvestment = async () => {
+    const nextAccounts = await prerequisites.loadAccounts();
+    if (nextAccounts.length === 0) {
       const message =
         "Add at least one financial account before creating an investment.";
       setError(message);
@@ -283,6 +232,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
 
     setShowInvestmentDrawer(true);
   };
+  const handleOpenAddInvestmentDrawer = () => runPrerequisiteAction(openInvestment);
 
   const hasOverlayOpen =
     showAddTx ||
@@ -295,22 +245,26 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
 
   return (
     <div className="space-y-3">
-      {error && !hasOverlayOpen ? (
-        <Alert severity="error">{error}</Alert>
+      {(error || dashboardQueryError) && !hasOverlayOpen ? (
+        <Alert severity="error" action={retryAction ? <Button disabled={pendingAction} onClick={() => runPrerequisiteAction(retryAction)}>Retry</Button> : undefined}>{error || "Failed to load dashboard"}</Alert>
       ) : null}
+      {pendingAction ? <Alert severity="info" role="status">Loading form prerequisites...</Alert> : null}
 
       <DashboardKpiStrip
-        cashSummary={cashSummary}
+        position={dashboardAnalytics.data?.financialPosition}
+        loading={dashboardAnalytics.isLoading}
+        unavailable={dashboardAnalytics.isError}
       />
 
       <Box component="section" aria-label="Wealth progression and accounts" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
         <Box sx={{ gridColumn: 'span 8', minWidth: 0 }}>
-          <DashboardWealthProgressionSection />
+          <DashboardWealthProgressionSection history={dashboardAnalytics.data?.widgets.financialWealthProgression} loading={dashboardAnalytics.isLoading} unavailable={dashboardAnalytics.isError} />
         </Box>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
           <DashboardAccountsSection
-            accountOverviewRows={accountOverviewRows}
-            unavailable={dashboardData?.accountsUnavailable ?? false}
+            accountOverviewRows={dashboardAnalytics.data?.widgets.accountOverview?.rows ?? []}
+            unavailable={dashboardAnalytics.isError}
+            loading={dashboardAnalytics.isLoading}
             onAddAccount={handleOpenAddAccount}
             onEditAccount={handleOpenEditAccount}
           />
@@ -319,60 +273,52 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
 
       <Box component="section" aria-label="Cash outlook, financial movements and goals" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
-          <DashboardCashAvailabilitySection height={DASHBOARD_SUMMARY_ROW_HEIGHT} cashSummary={cashSummary} loading={loading} onOpenInvestments={() => navigateTo('investments')} />
+          <DashboardCashAvailabilitySection height={DASHBOARD_SUMMARY_ROW_HEIGHT} outlook={dashboardAnalytics.data?.widgets.cashAvailabilityOutlook} loading={dashboardAnalytics.isLoading} unavailable={dashboardAnalytics.isError} onOpenInvestments={() => navigateTo('investments')} />
         </Box>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardMonthlySummarySection
           height={DASHBOARD_SUMMARY_ROW_HEIGHT}
-          transactions={transactions}
-          accounts={accounts}
-          unavailable={dashboardData?.transactionsUnavailable || dashboardData?.accountsUnavailable}
-          loading={loading}
-          asOf={investmentAnalytics.data?.responseContext.generatedAt ? new Date(investmentAnalytics.data.responseContext.generatedAt) : undefined}
-          timezone={investmentAnalytics.data?.responseContext.timezone}
+          movements={dashboardAnalytics.data?.widgets.financialMovementSummary}
+          unavailable={dashboardAnalytics.isError}
+          loading={dashboardAnalytics.isLoading}
           onOpenTransactions={handleOpenTransactions}
         />
         </Box>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardGoalsOverviewSection
           height={DASHBOARD_SUMMARY_ROW_HEIGHT}
-          goals={goals}
-          visibleGoals={visibleGoals}
-          activeGoalsCount={activeGoalsCount}
+          overview={dashboardAnalytics.data?.widgets.goalsOverview}
           onViewAll={() => navigateTo("goals")}
           onCreateGoal={() => {
             setEditGoal(null);
             setShowGoalDrawer(true);
           }}
           onEditGoal={handleUpdateGoal}
-          unavailable={dashboardData?.goalsUnavailable}
-          loading={loading}
+          unavailable={dashboardAnalytics.isError}
+          loading={dashboardAnalytics.isLoading}
         />
         </Box>
       </Box>
 
       <Box component="section" aria-label="Recent transactions, retirement wealth and quick actions" sx={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 1.5, alignItems: 'start' }}>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
-          <DashboardRecentTransactionsSection recentTransactions={recentTransactions} categoryLookup={categoryLookup} unavailable={dashboardData?.transactionsUnavailable ?? false} onOpenTransactions={handleOpenTransactions} onAddTransaction={handleOpenAddTransactionDrawer} />
+          <DashboardRecentTransactionsSection recentTransactions={recentTransactions} unavailable={!!dashboardQueryError} onRetry={() => reload()} actionLoading={pendingAction} onOpenTransactions={handleOpenTransactions} onAddTransaction={handleOpenAddTransactionDrawer} />
         </Box>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
           <DashboardRetirementWealthSection
-            bucket={retirementSummary.bucket}
-            currency={investmentAnalytics.data?.responseContext.currency}
-            monthlyPlannedFunding={retirementSummary.monthlyPlannedFunding}
-            fundingMonth={retirementSummary.fundingMonth}
-            wealthShare={retirementSummary.wealthShare}
-            loading={investmentAnalytics.isLoading}
-            unavailable={investmentAnalytics.isError || (!investmentAnalytics.isLoading && !investmentAnalytics.data?.widgets.assetTypePerformance)}
+            bucket={retirementSummary?.bucket ?? undefined}
+            currency={retirementSummary?.currency}
+            monthlyPlannedFunding={retirementSummary?.monthlyPlannedFunding}
+            fundingMonth={retirementSummary?.fundingMonth}
+            wealthShare={retirementSummary?.wealthShare}
+            loading={dashboardAnalytics.isLoading}
+            unavailable={dashboardAnalytics.isError || !!retirementSummary?.unavailableReason}
             onOpenInvestments={() => navigateTo('investments')}
           />
         </Box>
         <Box sx={{ gridColumn: 'span 4', minWidth: 0 }}>
         <DashboardQuickActionsSection
-          categories={categories}
-          goals={goals}
-          transactions={transactions}
-          investments={investments}
+          actionLoading={pendingAction}
           onAddTransaction={handleOpenAddTransactionDrawer}
           onAddGoal={() => {
             setEditGoal(null);
@@ -384,13 +330,15 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
         </Box>
       </Box>
 
-      <AddTransactionModal
+      {showAddTx ? <AddTransactionModal
         open={showAddTx}
         onClose={() => setShowAddTx(false)}
         onSubmit={handleAddTransaction}
         categories={categories}
         goals={goals}
-      />
+        accounts={accounts}
+        submitting={saveTransactionMutation.isPending}
+      /> : null}
 
       {showInvestmentDrawer ? (
         <InvestmentSaveDrawer
@@ -399,7 +347,7 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
         />
       ) : null}
 
-      <GoalFormDrawer
+      {showGoalDrawer ? <GoalFormDrawer
         open={showGoalDrawer}
         onClose={() => {
           setShowGoalDrawer(false);
@@ -409,15 +357,15 @@ export default function Dashboard({ onOpenTransactionsFromDashboard }) {
         initialValues={editGoal}
         title={editGoal ? "Edit Goal" : "Add Goal"}
         submitLabel={editGoal ? "Update" : "Add"}
-      />
+      /> : null}
 
-      <CategoryFormDrawer
+      {showAddCategory ? <CategoryFormDrawer
         open={showAddCategory}
         onClose={() => setShowAddCategory(false)}
         onSubmit={handleCreateCategory}
         title="Add Category"
         submitLabel="Add"
-      />
+      /> : null}
 
       <FinancialAccountFormDrawer
         open={showAccountDrawer}

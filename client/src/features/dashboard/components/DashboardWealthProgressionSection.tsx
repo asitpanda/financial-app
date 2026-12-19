@@ -3,11 +3,10 @@ import { alpha } from '@mui/material/styles';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { SectionCard } from '../../../components/common';
-import { CHART_TOOLTIP_COLORS } from '../../../colors';
+import { CHART_TOOLTIP_COLORS, getStableSeriesColorMap, CHART_SERIES_FALLBACK_COLOR, getInvestmentChartSeriesColors } from '../../../colors';
 import { useCurrencyFormatter } from '../../../utils/currency';
 import { useDateFormatter } from '../../../utils/date';
-import { useInvestmentDashboardAnalytics } from '../../investments/hooks/useInvestments';
-import type { FinancialWealthProgression } from '../../investments/types/investment.types';
+import type { FinancialWealthProgression } from '../dashboard.types';
 
 type WealthPoint = FinancialWealthProgression['points'][number];
 type Period = '1Y' | '3Y' | 'All';
@@ -40,12 +39,10 @@ const createAreaPath = (points: WealthPoint[], x: (point: WealthPoint) => number
   return segments.map((knownPoints) => `${createLinePath(knownPoints, 'overallWealth', x, y)} L ${x(knownPoints[knownPoints.length - 1])} ${y(0)} L ${x(knownPoints[0])} ${y(0)} Z`).join(' ');
 };
 
-export default function DashboardWealthProgressionSection() {
+export default function DashboardWealthProgressionSection({ history, loading = false, unavailable = false }: { history?: FinancialWealthProgression; loading?: boolean; unavailable?: boolean }) {
   const theme = useTheme();
   const formatCurrency = useCurrencyFormatter();
   const formatDate = useDateFormatter();
-  const query = useInvestmentDashboardAnalytics();
-  const history = query.data?.widgets.financialWealthProgression;
   const [period, setPeriod] = useState<Period>('All');
   const [followCursor, setFollowCursor] = useState(true);
   const [chartElement, setChartElement] = useState<HTMLDivElement | null>(null);
@@ -84,8 +81,9 @@ export default function DashboardWealthProgressionSection() {
   const maximum = Math.max(1, ...amounts);
   const x = (point: WealthPoint) => padding.left + (lastDate === firstDate ? 0.5 : (new Date(point.date).getTime() - firstDate) / (lastDate - firstDate)) * plotWidth;
   const y = (value: number) => padding.top + (maximum - value) / (maximum - minimum) * plotHeight;
-  const overallColor = theme.palette.primary.main;
-  const investmentColor = theme.palette.info.main;
+  const seriesColors = getStableSeriesColorMap(['overallWealth', 'investmentWealth'], 'dashboard-wealth', theme.palette.mode);
+  const overallColor = getInvestmentChartSeriesColors(theme.palette.mode).investedAltHex;
+  const investmentColor = seriesColors.get('investmentWealth') ?? CHART_SERIES_FALLBACK_COLOR;
   const amountLabel = (amount: number | null) => amount == null || !Number.isFinite(amount) ? 'Unavailable' : formatCurrency(amount, history?.currency);
   const reasons = [...new Set([...(history?.unavailableReasons ?? []), ...points.flatMap((point) => point.unavailableReasons)])];
   const isYearlyView = points.length > 1 && selectedPeriod !== '1Y' && firstDate < cutoff(1);
@@ -120,8 +118,8 @@ export default function DashboardWealthProgressionSection() {
         </ToggleButtonGroup>
       ) : undefined}
     >
-      {query.isLoading ? <Typography role="status" color="text.secondary">Loading wealth history...</Typography>
-        : query.isError ? <Alert severity="error">Wealth history could not be loaded.</Alert>
+      {loading ? <Typography role="status" color="text.secondary">Loading wealth history...</Typography>
+        : unavailable ? <Alert severity="error">Wealth history could not be loaded.</Alert>
           : !history || points.length === 0 || amounts.length === 0 ? <Alert severity="info">{reasons[0] ?? 'Recorded wealth history is not available yet.'}</Alert>
             : (
               <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>

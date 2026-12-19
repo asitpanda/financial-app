@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import categoryApi from "./categories.api";
+import apiClient from "../../api/client";
 import transactionApi from "../transactions/transactions.api";
 import { useNotificationStore } from "../../store/notificationStore";
 import {
@@ -30,10 +31,25 @@ const createWrapper = (queryClient = new QueryClient({
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("category hooks", () => {
+describe("useCategories", () => {
+  it("retains transactions beyond the first page for category insights", async () => {
+    vi.spyOn(categoryApi, "getAll").mockResolvedValue([]);
+    const first = Array.from({ length: 100 }, (_, id) => ({ id: String(id), categoryId: 5, amount: 1 }));
+    const older = { id: "older", categoryId: 5, amount: 50 };
+    const get = vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { data: first, pagination: { page: 1, hasNextPage: true } } } as never)
+      .mockResolvedValueOnce({ data: { data: [older], pagination: { page: 2, hasNextPage: false } } } as never);
+    const { result } = renderHook(() => useCategoryPageData(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.transactions).toEqual([...first, older]);
+    expect(result.current.error).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it("loads both page data sources and normalizes malformed responses", async () => {
     vi.spyOn(categoryApi, "getAll").mockResolvedValue(null as never);
-    vi.spyOn(transactionApi, "getAll").mockResolvedValue([] as never);
+    vi.spyOn(transactionApi, "getHistory").mockResolvedValue([] as never);
 
     const { result } = renderHook(() => useCategoryPageData(), {
       wrapper: createWrapper(),
@@ -48,7 +64,7 @@ describe("category hooks", () => {
   it("exposes query failures and sends an error notification", async () => {
     const failure = new Error("Network unavailable");
     vi.spyOn(categoryApi, "getAll").mockRejectedValue(failure);
-    vi.spyOn(transactionApi, "getAll").mockResolvedValue([] as never);
+    vi.spyOn(transactionApi, "getHistory").mockResolvedValue([] as never);
     const pushNotification = vi.spyOn(
       useNotificationStore.getState(),
       "pushNotification",
@@ -83,7 +99,7 @@ describe("category hooks", () => {
       .spyOn(categoryApi, "getAll")
       .mockRejectedValueOnce(new Error("Temporary failure"))
       .mockResolvedValueOnce(categories as never);
-    vi.spyOn(transactionApi, "getAll").mockResolvedValue([] as never);
+    vi.spyOn(transactionApi, "getHistory").mockResolvedValue([] as never);
 
     const { result } = renderHook(() => useCategoryPageData(), {
       wrapper: createWrapper(),

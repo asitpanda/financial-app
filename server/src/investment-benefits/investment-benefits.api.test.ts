@@ -139,20 +139,11 @@ describe('Investment Benefits API', () => {
   });
 
   describe('GET /api/investment-benefits', () => {
-    it('returns benefits only for the authenticated user', async () => {
-      const ownerResponse = await request(app.getHttpServer())
+    it('no longer exposes the collection route', async () => {
+      const response = await request(app.getHttpServer())
         .get('/api/investment-benefits')
         .set('Authorization', `Bearer ${userOneToken}`);
-      const otherUserResponse = await request(app.getHttpServer())
-        .get('/api/investment-benefits')
-        .set('Authorization', `Bearer ${userTwoToken}`);
-
-      expect(ownerResponse.status).toBe(200);
-      expect(ownerResponse.body).toEqual(
-        expect.arrayContaining([expect.objectContaining({ investmentId: 5 })]),
-      );
-      expect(otherUserResponse.status).toBe(200);
-      expect(otherUserResponse.body).toEqual([]);
+      expect(response.status).toBe(404);
     });
   });
 

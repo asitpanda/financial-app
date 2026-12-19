@@ -140,6 +140,8 @@ describe('investments.selectors', () => {
         assetCategory: 'equity',
         totalInvested: 1000,
         currentValue: 1250,
+        gainLossAmount: 250,
+        gainLossPercentage: 25,
         startDate: daysFromNow(-30),
         lastValuationAt: daysFromNow(-1),
         valuationSnapshots: [{
@@ -166,6 +168,20 @@ describe('investments.selectors', () => {
     });
     expect(rows[0].sparkline).toHaveLength(3);
     expect(rows[0].sparkline[2]).toBe(1250);
+  });
+
+  it.each([
+    { gainLossAmount: null, gainLossPercentage: null },
+    { gainLossAmount: undefined, gainLossPercentage: undefined },
+    { gainLossAmount: 0, gainLossPercentage: null },
+    { gainLossAmount: -7, gainLossPercentage: -3.2 },
+  ])('preserves server-supplied holding performance without a local fallback (%j)', (performance) => {
+    const [row] = getInvestmentHoldingPerformanceRows([investment({ ...performance, currentValue: 1250 })]);
+    expect(row).toMatchObject({
+      currentValue: 1250,
+      returnAmount: performance.gainLossAmount ?? null,
+      returnPercentage: performance.gainLossPercentage ?? null,
+    });
   });
 
   it('includes only active recurring plans and applies due-tone boundaries', () => {

@@ -2,19 +2,18 @@ import { Alert, Box, Button, Typography } from '@mui/material';
 import dayjs from 'dayjs';
 import { SectionCard } from '../../../components/common';
 import { useCurrencyFormatter } from '../../../utils/currency';
-import { useInvestmentDashboardAnalytics } from '../../investments/hooks/useInvestments';
-import { getDashboardCashOutlook, type getDashboardCashSummary } from '../dashboard.selectors';
+import type { DashboardAnalyticsResponse } from '../dashboard.types';
 
 interface DashboardCashAvailabilitySectionProps {
   height?: number;
-  cashSummary: ReturnType<typeof getDashboardCashSummary>;
+  outlook?: DashboardAnalyticsResponse['widgets']['cashAvailabilityOutlook'];
+  unavailable?: boolean;
   loading?: boolean;
   onOpenInvestments: () => void;
 }
 
-export default function DashboardCashAvailabilitySection({ height, cashSummary, loading, onOpenInvestments }: DashboardCashAvailabilitySectionProps) {
-  const query = useInvestmentDashboardAnalytics();
-  const outlook = getDashboardCashOutlook(cashSummary, query.data);
+export default function DashboardCashAvailabilitySection({ height, outlook: data, loading, unavailable, onOpenInvestments }: DashboardCashAvailabilitySectionProps) {
+  const outlook = data ?? { cashBalance: null, remaining: null, overdue: null, nextMonthNeeded: null, expectedMaturities: null, cashAfterCommitments: null, unrecordedMaturities: 0, unavailableReason: 'Cash outlook is unavailable.', currency: undefined, cashCurrency: undefined, month: undefined, nextMonth: undefined };
   const formatCurrency = useCurrencyFormatter();
   const amount = (value: number | null, currency = outlook.currency) => value == null ? 'Unavailable' : formatCurrency(value, currency);
   const rows = [
@@ -29,8 +28,8 @@ export default function DashboardCashAvailabilitySection({ height, cashSummary, 
       info="Projected cash is current active-account cash minus unpaid current-month scheduled contributions/premiums, including prior arrears once. It assumes these payments are funded entirely from current cash, not future income; this is a projection, not a confirmed available balance or a complete household cash forecast. Paid and skipped occurrences are excluded from outstanding amounts. Negative projected cash indicates a shortfall. Next-month commitments and recorded expected maturities are shown separately and do not enter this projection. Expected maturity amounts are not available cash, valuations or insurance cover. Missing cash, incomplete schedules or incompatible currencies leave the projection unavailable."
       action={<Button size="small" onClick={onOpenInvestments} sx={{ height: 32 }}>View Investments</Button>}
     >
-      {loading || query.isLoading ? <Typography role="status" color="text.secondary">Loading cash outlook...</Typography>
-        : query.isError ? <Alert severity="error">Cash outlook could not be loaded.</Alert>
+      {loading ? <Typography role="status" color="text.secondary">Loading cash outlook...</Typography>
+        : unavailable ? <Alert severity="error">Cash outlook could not be loaded.</Alert>
           : <Box>
             <Typography variant="caption" color="text.secondary">Projected cash after scheduled payments</Typography>
             <Typography variant="h6" sx={{ fontWeight: 700, mb: 2, color: outlook.cashAfterCommitments != null && outlook.cashAfterCommitments < 0 ? 'error.main' : 'text.primary' }}>{amount(outlook.cashAfterCommitments, outlook.cashCurrency)}</Typography>

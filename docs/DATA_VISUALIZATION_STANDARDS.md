@@ -39,6 +39,12 @@ Avoid 3D, radar, gauges, candlesticks, decorative sparklines and dual axes by de
 
 ### Accounting Treatment
 
+Investment detail and performance history use the calculation engine with or without `valuationMode=portfolio`. P/L and percentage may be null; tooltips show unavailable context with shared muted colors. Missing valuation evidence produces an explicit history-read error instead of fabricated points. Default detail consumers use server-provided gross capital, P/L and return; they do not recompute performance from stored net capital.
+
+Asset-type, category and retirement group P/L comes from each holding's engine result, including actual receipts. If any included holding lacks performance evidence, group P/L and return remain unavailable, not a partial sum or a current-value-minus-capital estimate. Known zero P/L remains zero; zero contributed capital has an unavailable percentage. Category/holding drill-down and Retirement Wealth retain known value and capital while displaying unavailable performance with neutral styling.
+
+The engine-backed Investments APIs and main Dashboard estimate ordinary (`INVESTMENT`) holdings without snapshots as `MAX(0, capital + opening retained income + subsequent retained income - actual receipts)`. Widget KPI, performance, growth and onboarding bridge values, grid rows, detail/history and recorded main Dashboard investment wealth use that same rule. Retained income is not contributed capital or an external receipt. Savings-linked insurance retains the funding-only fallback. Incomplete current valuation evidence is reported as an API error rather than zero; unsupported recorded wealth history remains unavailable.
+
 | Treatment | Funding and actual receipts | Current wealth | P/L |
 |---|---|---|---|
 | `INVESTMENT` | Include | Include known observed or estimated value | Calculate with sufficient evidence |
@@ -46,7 +52,7 @@ Avoid 3D, radar, gauges, candlesticks, decorative sparklines and dual axes by de
 | `INSURANCE_SAVINGS`, no snapshot | Include | Investments-only runtime funding estimate | Calculate with sufficient capital/settlement evidence |
 | `PROTECTION_EXPENSE` | Insurance widget only | Exclude | Exclude |
 
-The Investments workspace uses valid latest snapshots, including zero, for every non-protection holding; without a snapshot, estimate `MAX(0, contributions/premiums - actual withdrawals - actual benefit receipts)`. Settled holdings have zero remaining value. Label estimates explicitly; they are not observed market or guaranteed surrender values. Do not include expected benefits, coverage, retained income in the no-snapshot estimate, or future/unconfirmed activity. This is runtime reporting only: main Dashboard and persisted valuations are unchanged. Missing snapshots MUST NOT remove funding or receipts or by themselves make Investments P/L unknown. Missing capital/settlement evidence still makes combined P/L unknown. Charts MUST preserve genuine nulls as gaps and MUST NOT shade unknown performance as gains or losses. Expected benefits remain outlook data, not actual receipts.
+The Investments workspace, detail/history and main Dashboard financial analytics use `InvestmentCalculationEngine` with valid latest snapshots, including zero, for every non-protection holding. Without a snapshot, ordinary estimates equal `MAX(0, contributions + opening retained income + subsequent retained income - actual withdrawals - actual benefit receipts)`; savings-insurance estimates remain funding-only. Settled holdings have zero remaining value. Label estimates explicitly; they are not observed market or guaranteed surrender values. Do not include expected benefits, coverage or future/unconfirmed activity. Prisma-backed and mock derived-value synchronization use the same engine during subsequent writes; recorded snapshots are unchanged and no bulk correction is performed. Missing capital/settlement evidence makes P/L unavailable. Incomplete current valuation evidence produces an explicit API error; unsupported recorded wealth endpoints remain gaps. Charts MUST preserve genuine nulls and MUST NOT shade unknown performance as gains or losses. Expected benefits remain outlook data, not actual receipts.
 
 ## Presentation and interaction
 - Use existing theme tokens; no hardcoded new palette. Reserve gain/loss semantics for actual performance, not capital movements. Use signs, labels and accessible contrast in addition to color.
@@ -70,6 +76,8 @@ Wealth Growth Breakdown's waterfall distinguishes opening wealth, newly onboarde
 Portfolio Growth uses a non-scrolling content layout within the default card height: keep the legend and monthly back control visible and size the plot to the remaining width and height. Do not use a width-driven SVG aspect ratio that can overflow the card on wide screens.
 
 Dashboard fourth-row sizing override: Recent Transactions, Retirement Wealth and Quick Actions use SectionCard's default 480px height with internal scrolling. Only the cash/movement/goals row retains the shared configurable 380px height.
+
+Main Dashboard financial analytics are served by `GET /api/dashboard`: top-level `financialPosition` feeds the KPI strip, and exactly six response nodes feed `financialWealthProgression`, `cashAvailabilityOutlook`, `retirementWealth`, `financialMovementSummary`, `accountOverview` and `goalsOverview`, with no aliases. Movement periods are precomputed server-side and selected locally; account distributions and goal progress consume server projections rather than client financial calculations. Wealth lines use shared stable series-key colors with the active theme; Retirement uses the shared mode-aware current-value color. Mouse tooltips follow the cursor while keyboard/touch tooltips use the focused point. Card sizing, Recent Transactions and Quick Actions are unchanged. Browser contrast, layout and interaction acceptance remains separate from static implementation review.
 
 | Module / widget | Visualization |
 |---|---|

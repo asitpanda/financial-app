@@ -106,6 +106,17 @@ describe('InvestmentContributionPlansService', () => {
   });
 
   describe('findScheduledOccurrencesByInvestmentIds', () => {
+    it('expands the supplied active investment cohort without reloading plans', async () => {
+      const dueDate = new Date('2026-12-01T00:00:00.000Z');
+      scheduleCalculator.calculateDueDates.mockReturnValue([dueDate]);
+      await expect(service.findScheduledOccurrencesByInvestmentIds(
+        [11], dueDate, new Date('2026-12-31T00:00:00.000Z'),
+        [plan({ nextDueDate: dueDate }), plan({ id: 8, investmentId: 12, nextDueDate: dueDate }), plan({ id: 9, status: 'paused' })],
+      )).resolves.toEqual([{ investmentId: 11, planId: 7, dueDate: '2026-12-01', amount: 100 }]);
+      expect(repository.findAllByInvestmentIds).not.toHaveBeenCalled();
+      expect(scheduleCalculator.calculateDueDates).toHaveBeenCalledOnce();
+    });
+
     it.each([
       ['2026-12-17', ['2026-12-17', '2027-01-15']],
       ['2026-11-17', ['2026-11-17', '2026-12-15', '2027-01-15']],

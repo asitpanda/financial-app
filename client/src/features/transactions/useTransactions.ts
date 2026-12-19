@@ -59,10 +59,14 @@ const emptyPageSummary: TransactionPageSummary = {
   multiCurrency: false,
 };
 
-export const useTransactions = () => {
+export const useTransactionHistory = (
+  filters: Omit<TransactionListQuery, "page" | "limit">,
+  enabled = true,
+) => {
   return useQuery({
-    queryKey: ["transactions"],
-    queryFn: () => transactionApi.getAll(),
+    queryKey: ["transactions", "history", filters],
+    queryFn: () => transactionApi.getHistory(filters),
+    enabled,
   });
 };
 
@@ -81,6 +85,7 @@ export const useCreateTransaction = () => {
     mutationFn: (data: CreateTransactionDto) => transactionApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["financial-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -97,6 +102,7 @@ export const useUpdateTransaction = () => {
       transactionApi.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["financial-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -119,6 +125,7 @@ export const useSaveTransaction = () => {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["transactions"] }),
+        queryClient.invalidateQueries({ queryKey: ["financial-accounts"] }),
         queryClient.invalidateQueries({ queryKey: ["goals"] }),
         queryClient.invalidateQueries({ queryKey: ["goal"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
@@ -135,18 +142,12 @@ export const useRemoveTransaction = () => {
     mutationFn: (id: string) => transactionApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      queryClient.invalidateQueries({ queryKey: ["financial-accounts"] });
       queryClient.invalidateQueries({ queryKey: ["goals"] });
       queryClient.invalidateQueries({ queryKey: ["goal"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["investments", "dashboard"] });
     },
-  });
-};
-
-export const useTransactionsByType = (type: TransactionRecord["type"]) => {
-  return useQuery({
-    queryKey: ["transactions", "type", type],
-    queryFn: () => transactionApi.getByType(type),
   });
 };
 

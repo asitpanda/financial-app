@@ -7,11 +7,6 @@ import type {
   TransactionListResponse,
 } from "./transaction.types";
 
-export const getTransactions = async (): Promise<Transaction[]> => {
-  const response = await apiClient.get("/transactions");
-  return response.data;
-};
-
 const getTransactionById = async (id: string): Promise<Transaction> => {
   const response = await apiClient.get(`/transactions/${id}`);
   return response.data;
@@ -39,14 +34,36 @@ const deleteTransaction = async (id: string): Promise<void> => {
 const getTransactionPage = async (
   query: TransactionListQuery,
 ): Promise<TransactionListResponse> => {
-  const response = await apiClient.get("/transactions/list", { params: query });
+  const response = await apiClient.get("/transactions", { params: query });
   return response.data;
 };
 
-export const transactionApi = {
-  getAll: getTransactions,
+const getTransactionHistory = async (
+  filters: Omit<TransactionListQuery, "page" | "limit"> = {},
+): Promise<TransactionListResponse["data"]> => {
+  const transactions: TransactionListResponse["data"] = [];
+  let page = 1;
+  // Category insights, goal history and linking options require complete history.
+  while (true) {
+    const response = await getTransactionPage({ ...filters, page, limit: 100 });
+    if (
+      !Array.isArray(response?.data) ||
+      response.pagination?.page !== page ||
+      typeof response.pagination.hasNextPage !== "boolean" ||
+      (response.pagination.hasNextPage && response.data.length === 0)
+    ) {
+      throw new Error("Failed to load complete transaction history");
+    }
+    transactions.push(...response.data);
+    if (!response.pagination.hasNextPage) return transactions;
+    page += 1;
+  }
+};
 
+export const transactionApi = {
   getPage: getTransactionPage,
+
+  getHistory: getTransactionHistory,
 
   getById: getTransactionById,
 
@@ -55,11 +72,6 @@ export const transactionApi = {
   update: updateTransaction,
 
   delete: deleteTransaction,
-
-  getByType: async (type: Transaction["type"]): Promise<Transaction[]> => {
-    const response = await apiClient.get(`/transactions?type=${type}`);
-    return response.data;
-  },
 
   getByDateRange: async (
     startDate: string,

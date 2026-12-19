@@ -129,6 +129,29 @@ describe("InvestmentViewDrawer", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("displays server-derived return rather than recalculating default detail performance", () => {
+    renderWithProviders(
+      <InvestmentViewDrawer
+        open
+        onClose={vi.fn()}
+        onEdit={vi.fn()}
+        onEditActivity={vi.fn()}
+        onRecordActivity={vi.fn()}
+        onRetryHistory={vi.fn()}
+        investment={{
+          id: "investment-1", name: "Index Fund", status: "active", currency: "INR",
+          totalInvested: 1000, totalContributed: 200, currentValue: 1250,
+          gainLossAmount: 17, gainLossPercentage: 8.5,
+          investmentEvents: [], valuationSnapshots: [], performanceHistory: [], benefits: [],
+        } as never}
+        accounts={[]}
+        taxonomyNodes={[]}
+      />,
+    );
+    expect(screen.getByText("+8.5%")).toBeInTheDocument();
+    expect(screen.queryByText("+25.0%")).not.toBeInTheDocument();
+  });
+
   it("passes the active investment to the edit workflow", async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();
@@ -599,7 +622,7 @@ describe("InvestmentViewDrawer", () => {
     });
   });
 
-  it("shows performance details when a chart point is hovered", async () => {
+  it.each([false, true])("shows performance details without inventing unavailable returns (%s)", async (unavailable) => {
     const user = userEvent.setup();
     const { baseElement } = renderWithProviders(
       <InvestmentViewDrawer
@@ -618,7 +641,7 @@ describe("InvestmentViewDrawer", () => {
           investmentEvents: [],
           valuationSnapshots: [],
           performanceHistory: [
-            { date: "2025-11-01", currentValue: 900, investedValue: 1000, gainLossValue: -100, gainLossPercentage: -10 },
+            { date: "2025-11-01", currentValue: 900, investedValue: 1000, gainLossValue: unavailable ? null : -100, gainLossPercentage: unavailable ? null : -10 },
             { date: "2025-12-01", currentValue: 1100, investedValue: 1000, gainLossValue: 100, gainLossPercentage: 10 },
             { date: "2026-01-01", currentValue: 1250, investedValue: 1000, gainLossValue: 250, gainLossPercentage: 25 },
           ],
@@ -640,6 +663,9 @@ describe("InvestmentViewDrawer", () => {
     expect(screen.getByText("Current Value", { selector: "text" })).toBeInTheDocument();
     expect(screen.getByText("Total Invested", { selector: "text" })).toBeInTheDocument();
     expect(screen.getByText("Return", { selector: "text" })).toBeInTheDocument();
+    if (unavailable) {
+      expect(screen.getByText(/Unavailable.*Unavailable/, { selector: "text" })).toBeInTheDocument();
+    }
     await user.unhover(chartPoint!);
     expect(screen.queryByText("Return", { selector: "text" })).not.toBeInTheDocument();
     await user.hover(baseElement.querySelectorAll("circle")[4]);

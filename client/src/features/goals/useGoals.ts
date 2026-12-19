@@ -114,7 +114,7 @@ export const useGoalPageData = () => {
     queryFn: async () => {
       const [goals, transactions] = await Promise.all([
         goalApi.getAll(),
-        transactionApi.getAll(),
+        transactionApi.getHistory(),
       ]);
 
       return {

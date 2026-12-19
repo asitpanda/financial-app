@@ -22,6 +22,9 @@ describe('investment-summary-response.dto', () => {
       'activeContributionPlan',
       'assetCategory',
       'assetType',
+      'benefits',
+      'closedAt',
+      'closingBenefitId',
       'currency',
       'currentValue',
       'currentValueSource',
@@ -32,8 +35,11 @@ describe('investment-summary-response.dto', () => {
       'lastValuationAt',
       'maturityDate',
       'name',
+      'premiumsPaid',
       'status',
+      'totalContributed',
       'totalInvested',
+      'totalReceived',
     ]);
     const contributionPlanMetadata = Reflect.getMetadata(
       'swagger/apiModelProperties',

@@ -37,6 +37,7 @@ Current core models:
 - User owns categories, accounts, transactions, goals, investments, and valuation snapshots.
 - User owns investment asset taxonomy nodes (`investment_asset_taxonomy.userId`).
 - Category classifies transactions and goals.
+- Paginated Transaction rows derive nullable `categoryName`, `categoryIcon` and `categoryColor` from the owner's current Category for presentation. These are response-only projections, not persisted or historical snapshots; `categoryLabelSnapshot` is preserved. Mock Category CRUD and transaction page enrichment share a process-local live category store. No schema change is required.
 - Goal is optionally linked from transactions.
 - FinancialAccount can be source/destination for transactions and is the optional primary account on an investment (`investment.accountId`); it does not directly fund investment events or contribution plans.
 - `AppMetaConfigRef` is a self-referencing, shared reference table (`module`/`configType`/`parentId`) that is the source of truth for investment `assetType`/`assetCategory` classification; `investment.assetTypeMetaId`/`assetCategoryMetaId` are required FKs into it.
@@ -57,6 +58,11 @@ Current core models:
 `openingAmount` represents progress before linked transactions; `currentAmount` is
 the maintained total, not an editable balance. Goal edits recalculate it from the
 opening amount and linked transaction history.
+
+Main Dashboard `widgets.goalsOverview` reads this persisted `currentAmount`
+through GoalsService. Its counts, ordered three-row projection and nullable
+bounded progress are runtime reporting only; Dashboard does not reconstruct
+funding from transactions or add retirement wealth to goal balances.
 
 - Savings preserves existing behavior: expenses subtract; other transaction types add.
 - Purchase counts expenses as purchases/payments and income as refunds; transfers
@@ -111,6 +117,8 @@ Provider mode does not change schema shape:
 
 - `mock` returns mock adapter data using schema-compatible records.
 - `postgres` and `supabase` both use Prisma over PostgreSQL.
+
+Investment derived-value synchronization uses `InvestmentCalculationEngine` in both Prisma and mock adapters. Adapters provide complete confirmed as-of event facts and the latest eligible snapshot, then persist current value and net principal within existing write boundaries. Mock is a schema-compatible datasource, not a separate financial calculation policy. Savings-insurance values without snapshots use the same funding estimate in both providers. This changes subsequent synchronization only; no seed rewriting, schema migration or bulk correction is performed.
 
 Adapters preserve the feature-facing record contracts. Investment-related mock adapters share process-local live financial stores; correction and valuation operations use synchronous rollback-protected mutations across those stores. Investment creation/update and cash-entry orchestration use a provider-selected financial workflow session: serializable Prisma transactions in database modes, or isolated staged stores in mock mode. Failed mock workflows publish no partial writes; conflicting concurrent edits are rejected. Mock atomicity is not durable storage or cross-process isolation, and does not copy data between providers.
 

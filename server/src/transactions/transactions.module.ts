@@ -22,6 +22,7 @@ import { FinancialWorkflowsModule } from '../financial-workflows/financial-workf
     FinancialAccountsModule,
   ],
   controllers: [TransactionsController],
+  exports: [TransactionsService],
   providers: [
     TransactionsService,
     TransactionPrismaRepository,

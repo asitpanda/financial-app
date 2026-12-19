@@ -271,6 +271,18 @@ describe('TransactionMockRepository', () => {
   });
 
   describe('findPage', () => {
+    it('reflects live category creation and rename while preserving snapshots and tenant scope', async () => {
+      const { CategoryMockRepository } = await import('../../categories/repositories/category.mock.repository');
+      const categories = new CategoryMockRepository();
+      const category = await categories.create({ name: 'Original', type: 'expense', color: 'saved-color', icon: 'home' } as never, 9206);
+      transactions.push(makeTransaction({ categoryId: category.id, categoryLabelSnapshot: 'Original' }));
+      await categories.update(category.id, { name: 'Renamed', color: 'updated-color' }, 9206);
+      const result = await repository.findPage(9206, { page: 1, limit: 10 });
+      expect(result.items[0]).toMatchObject({ categoryLabelSnapshot: 'Original', categoryName: 'Renamed', categoryColor: 'updated-color', categoryIcon: 'home' });
+      transactions.push(makeTransaction({ id: 901, userId: 9207, categoryId: category.id }));
+      const otherTenant = await repository.findPage(9207, { page: 1, limit: 10 });
+      expect(otherTenant.items[0]).toMatchObject({ categoryName: null, categoryColor: null, categoryIcon: null });
+    });
     it('applies owner, account, type, category, inclusive date, and case-insensitive search filters before paging', async () => {
       const lower = makeTransaction({ id: 901, sourceAccountId: 5, date: new Date('2026-10-01T00:00:00.000Z'), notes: 'Coffee shop', amount: 100 });
       const upper = makeTransaction({ id: 902, destinationAccountId: 5, date: new Date('2026-10-31T23:59:59.999Z'), notes: null, categoryLabelSnapshot: 'COFFEE supplies', amount: 200 });
@@ -297,7 +309,7 @@ describe('TransactionMockRepository', () => {
         search: '  coffee ',
         sortBy: 'amount',
         sortDirection: 'desc',
-      })).resolves.toEqual({ items: [upper], total: 2 });
+      })).resolves.toEqual({ items: [expect.objectContaining(upper)], total: 2 });
     });
 
     it.each([

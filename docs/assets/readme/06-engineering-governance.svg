@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="230" viewBox="0 0 1120 230" role="img" aria-labelledby="title desc">
+  <title id="title">AI engineering governance: a controlled, knowledge-driven improvement lifecycle</title>
+  <desc id="desc">A continuous loop starts with knowledge discovery, traces owners and callers, checks reuse and approval boundaries, implements scoped changes, validates only with authorization, and reviews affected knowledge before approved synchronization. Approved decisions govern intent; observed implementation and executed validation are separate evidence. This is a contributor workflow, not an automated enforcement claim.</desc>
+  <defs>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      .label{font-size:21px;font-weight:600;fill:#172033;text-anchor:middle}
+      .body{font-size:17px;fill:#5b667a;text-anchor:middle}
+      .icon{fill:none;stroke:#155e75;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L6 4L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker>
+  </defs>
+  <rect width="1120" height="230" fill="#FFFFFF"/>
+  <g fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M134 58H257"/><path d="M316 58H439"/><path d="M498 58H621"/>
+    <path d="M680 58H803"/><path d="M862 58H985"/>
+    <path d="M1044 58H1071Q1094 58 1094 81V181Q1094 204 1071 204H53Q30 204 30 181V81Q30 58 53 58H75"/>
+  </g>
+  <g transform="translate(105 58)">
+    <circle r="27" fill="#cffafe"/>
+    <path d="M-17-12H-5L0-8L5-12H17V13H5L0 17L-5 13H-17ZM0-8V17" class="icon"/>
+    <text y="51" class="label">Discover</text>
+    <text y="78" class="body">Read the index</text>
+  </g>
+  <g transform="translate(287 58)">
+    <circle r="27" fill="#cffafe"/>
+    <circle cx="-3" cy="-3" r="11" class="icon"/><path d="M5 5L16 16" class="icon"/>
+    <text y="51" class="label">Trace</text>
+    <text y="78" class="body">Owners + callers</text>
+  </g>
+  <g transform="translate(469 58)">
+    <circle r="27" fill="#fef3c7"/>
+    <path d="M-15-1A15 15 0 0 1 11-11L16-6M16-15V-6H7M15 1A15 15 0 0 1-11 11L-16 6M-16 15V6H-7" class="icon"/>
+    <text y="51" class="label">Reuse</text>
+    <text y="78" class="body">Approval boundary</text>
+  </g>
+  <g transform="translate(651 58)">
+    <circle r="27" fill="#cffafe"/>
+    <path d="M-9-12L-20 0L-9 12M9-12L20 0L9 12M4-16L-4 16" class="icon"/>
+    <text y="51" class="label">Implement</text>
+    <text y="78" class="body">Scope + contracts</text>
+  </g>
+  <g transform="translate(833 58)">
+    <circle r="27" fill="#fef3c7"/>
+    <path d="M-13 0L-3 10L15-10" class="icon"/>
+    <text y="51" class="label">Validate</text>
+    <text y="78" class="body">Authorized checks</text>
+  </g>
+  <g transform="translate(1015 58)">
+    <circle r="27" fill="#d1fae5"/>
+    <path d="M-16-7H15M7-15L15-7L7 1M16 9H-15M-7 1L-15 9L-7 17" class="icon"/>
+    <text y="51" class="label">Synchronize</text>
+    <text y="78" class="body">Approved updates</text>
+  </g>
+  <text x="560" y="181" text-anchor="middle" font-size="19" fill="#155e75">Intent &#183; Implementation &#183; Validation evidence</text>
+</svg>

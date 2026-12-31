@@ -15,9 +15,11 @@ flowchart LR
     I --> CP[InvestmentContributionPlan]
     I --> VS[ValuationSnapshot]
     I --> IB[InvestmentBenefit]
-    I --> TAX[Product Taxonomy]
+    I --> TAX[User taxonomy bucket - optional organization]
+    I --> META[Asset type and category metadata]
 
-    TAX --> AT[Accounting Treatment]
+    META --> AT[Accounting Treatment]
+    I -. optional per-holding override .-> AT
     AT --> AP[Accounting Policy]
 
     T -. optional link .-> IE
@@ -38,8 +40,9 @@ InvestmentEvent           = product financial activity
 ContributionPlan          = expected recurring activity
 ValuationSnapshot         = observed value
 InvestmentBenefit         = contractual future entitlement
-Product Taxonomy          = product classification
-AccountingTreatment       = financial behavior policy
+Product Taxonomy          = optional user organizational bucket (not the source of behavior)
+Asset type/category meta  = product classification and default accounting treatment
+AccountingTreatment       = financial behavior policy (override, then category, then type)
 Goal                      = financial objective
 ```
 

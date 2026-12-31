@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>My Financial | Visual collection review</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #172033; background: #ffffff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header, main, footer { max-width: 944px; margin: auto; padding: 24px; }
+    header { padding-bottom: 12px; }
+    .eyebrow { color: #155e75; font-size: 13px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -.025em; margin: 12px 0; }
+    h2 { font-size: 24px; margin: 0 0 20px; letter-spacing: -.02em; }
+    p { line-height: 1.65; max-width: 85ch; }
+    a { color: #2563eb; text-underline-offset: 4px; }
+    a:focus-visible { outline: 3px solid #d97706; outline-offset: 5px; }
+    nav { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 24px 0; }
+    figure { margin: 0 0 56px; scroll-margin-top: 20px; }
+    figure > a { display: block; border-radius: 12px; }
+    img { display: block; width: 100%; height: auto; }
+    figcaption { padding: 10px 0 0; color: #5b667a; }
+    figcaption p { margin: 8px 0; }
+    .sources, footer { font-size: 14px; }
+    .note { font-size: 14px; color: #5b667a; }
+    @media (prefers-color-scheme: dark) {
+      :root { background: #0b1220; color: #f8fafc; }
+      a { color: #60a5fa; }
+      .eyebrow { color: #a5f3fc; }
+      figcaption, .note { color: #aab7ca; }
+    }
+    @media (max-width: 600px) {
+      header, main, footer { padding: 22px 16px; }
+      figure > a { border-radius: 8px; }
+      figure { margin-bottom: 32px; }
+    }
+    @media print {
+      figure { break-inside: avoid; }
+      nav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">My Financial / README review</div>
+    <h1>A connected financial picture.</h1>
+    <p>Product and engineering illustrations at README reading width.
+      Section titles and qualifications live outside the artwork.
+      Integration is awaiting approval.</p>
+    <nav aria-label="Visual collection">
+      <a href="#ecosystem">Ecosystem</a>
+      <a href="#intelligence">Intelligence</a>
+      <a href="#lifecycle">Lifecycle</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#calculations">Calculation ownership</a>
+      <a href="#governance">Governance</a>
+    </nav>
+    <p class="note">Open an illustration for its full-size view.
+      Detailed labels need zoom on small screens; adjacent captions remain readable.
+      These are derived summaries, not additional business-rule authorities.</p>
+  </header>
+  <main>
+    <figure id="ecosystem">
+      <h2>Your financial ecosystem</h2>
+      <a href="01-financial-ecosystem.svg" aria-label="Open full-size financial ecosystem illustration">
+        <img src="01-financial-ecosystem.svg" width="1120" height="416" alt="Cash, transactions, goals, investments, insurance and commitments surround a compact dashboard of overall financial wealth, available cash, portfolio value and investment profit or loss, without example amounts.">
+      </a>
+      <figcaption>
+        <p>Goals remain separate from investment ownership.
+          Coverage and expected benefits are not current wealth.
+          Metrics depend on compatible currencies and sufficient evidence.</p>
+        <p class="sources">Derived from <a href="../../PRODUCT_SCOPE.md">Product scope</a> and the
+          <a href="../../../client/src/routing/screenRegistry.tsx">screen registry</a>.</p>
+      </figcaption>
+    </figure>
+    <figure id="intelligence">
+      <h2>From financial facts to useful perspective</h2>
+      <a href="02-financial-intelligence.svg" aria-label="Open full-size financial intelligence illustration">
+        <img src="02-financial-intelligence.svg" width="1120" height="360" alt="Actual movements and observed valuations inform wealth, cash, performance, retirement and insurance insights. Expected activity follows a distinct outlook path, never actual cash.">
+      </a>
+      <figcaption>
+        <p>Actual, observed, estimated, expected and unavailable remain distinct.
+          Retirement wealth is a recorded bucket, not a projection.
+          History is partial; there is no currency conversion.</p>
+        <p class="sources">Derived from <a href="../../FINANCIAL_RULES.md#capability-lookup">financial capability owners</a>
+          and <a href="../../../server/src/dashboard/dashboard.service.ts">Dashboard composition</a>.</p>
+      </figcaption>
+    </figure>
+    <figure id="lifecycle">
+      <h2>Follow the financial lifecycle</h2>
+      <a href="03-financial-lifecycle.svg" aria-label="Open full-size financial lifecycle illustration">
+        <img src="03-financial-lifecycle.svg" width="1120" height="500" alt="Contributions and premiums flow into holdings; withdrawals and realized benefits flow out. Observed snapshots and expected activity use distinct paths. Receipt-to-account and goal links are optional.">
+      </a>
+      <figcaption>
+        <p>Not every receipt enters a tracked account; goal effects require a linked transaction.
+          Protection premiums are expenses, not invested capital.
+          Expected activity does not settle automatically or contribute to current wealth.</p>
+        <p class="sources">Derived from the <a href="../../reference/diagrams/domain-overview.md">domain overview</a>
+          and <a href="../../../server/prisma/schema.prisma">Prisma relationships</a>.</p>
+      </figcaption>
+    </figure>
+    <figure id="architecture">
+      <h2>Engineered around explicit boundaries</h2>
+      <a href="04-system-architecture.svg" aria-label="Open full-size system architecture illustration">
+        <img src="04-system-architecture.svg" width="1600" height="880" alt="My Financial system architecture: React presentation, HTTP security, application orchestration, domain services, financial calculation engines, applicable financial workflows, datasource ports, provider sessions, Prisma and Mock adapters, and their data stores.">
+      </a>
+      <figcaption>
+        <p>Conceptual overview, not a literal runtime call sequence or universal compliance.
+          Selected workflows pass provider-session context into existing repository writes.
+          Boundary and atomicity gaps remain.
+          Supabase uses Prisma; mock stores are process-local and non-durable.</p>
+        <p class="sources">Architecture reference: the <a href="../../ARCHITECTURE.md#architecture-contract">architecture contract</a>;
+          see <a href="../../ARCHITECTURE.md#existing-deviations-and-violations">current deviations</a>,
+          the <a href="../../../server/src/financial-workflows/financial-workflow.port.ts">workflow session contract</a>
+          and <a href="../../KNOWN_GAPS.md#f02-mock-event-creation-differs-from-prisma">provider gaps</a>.</p>
+      </figcaption>
+    </figure>
+    <figure id="calculations">
+      <h2>One rule, one authoritative owner</h2>
+      <a href="05-financial-calculation-core.svg" aria-label="Open full-size financial calculation ownership illustration">
+        <img src="05-financial-calculation-core.svg" width="1120" height="440" alt="One business rule, one authoritative owner, multiple consumers. Financial facts and service orchestration feed three distinct responsibilities: Investment Calculation Engine, Transaction Calculation Engine, and Analytics and Shared Financial Helpers. Investment value synchronization connects specifically to investment engine output on applicable writes.">
+      </a>
+      <figcaption>
+        <p>Governing ownership model, not one central service or completed consolidation.
+          Parallel balances, cadence logic, client financial aggregation and reporting-purity gaps remain.</p>
+        <p class="sources">Derived from <a href="../../FINANCIAL_RULES.md#capability-lookup">calculation ownership</a>;
+          see <a href="../../KNOWN_GAPS.md#duplicate-business-logic">consolidation gaps</a>
+          and <a href="../../KNOWN_GAPS.md#f13-reporting-purity-and-clock-context-are-only-partial">reporting purity</a>.</p>
+      </figcaption>
+    </figure>
+    <figure id="governance">
+      <h2>Knowledge-driven engineering</h2>
+      <a href="06-engineering-governance.svg" aria-label="Open full-size engineering governance illustration">
+        <img src="06-engineering-governance.svg" width="1120" height="230" alt="Compact continuous loop: discover, trace, reuse, implement, validate with authorization and synchronize with approval. Intent, implementation and validation evidence remain separate.">
+      </a>
+      <figcaption>
+        <p>Intent, implementation and validation evidence are independent.
+          This is a documented contributor workflow, not automated CI enforcement.</p>
+        <p class="sources">Derived from the <a href="../../INDEX.md">knowledge index</a> and
+          <a href="../../DECISIONS.md#approved-decisions">approved governance decisions</a>.</p>
+      </figcaption>
+    </figure>
+  </main>
+  <footer>
+    Repository-local assets / content-led proportions / no external resources.
+    <a href="../../INDEX.md">Authoritative knowledge starts here.</a>
+  </footer>
+</body>
+</html>

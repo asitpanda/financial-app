@@ -308,6 +308,8 @@ For financial calculations, balances, transactions, currencies, dates, authoriza
 
 Test financial rules at the layer that owns them.
 
+Take expected financial behavior from the capability record in `docs/FINANCIAL_RULES.md` (find it through `docs/INDEX.md`) and from the owner's source, and check `docs/KNOWN_GAPS.md` for related findings. A record with Intent `Approval Unverified` documents observed behavior, not approved policy: do not assert it as a business requirement without confirming it, and never encode a documented defect (for example a finding listed as Open) as expected behavior. Cite the capability ID in the test inventory. Do not restate formulas here or in tests' comments; link the record.
+
 Never change expected values merely to make a failing test pass. First establish whether the domain expectation or production implementation is wrong.
 
 ## Mandatory Test Execution Timing

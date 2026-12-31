@@ -59,10 +59,15 @@ Provider selection happens at module DI binding time, not inside services.
 
 ## Documentation Map
 
-- [Technical documentation index](docs/INDEX.md)
+Start with the [knowledge index](docs/INDEX.md): it is the single entry point and task router.
+
+- [Product scope](docs/PRODUCT_SCOPE.md)
 - [Technical architecture](docs/ARCHITECTURE.md)
+- [Financial rules and calculation ownership](docs/FINANCIAL_RULES.md)
 - [Data model and schema guide](docs/DATA_MODEL_AND_SCHEMA.md)
 - [Data visualization standards](docs/DATA_VISUALIZATION_STANDARDS.md)
+- [Decisions](docs/DECISIONS.md)
+- [Known gaps](docs/KNOWN_GAPS.md)
 - [Financial visualization skill](.github/skills/financial-visualization/SKILL.md)
 - [Technical diagrams](docs/reference/diagrams/)
 - [ER diagram](docs/reference/er-diagrams/INVESTMENT_ER_DIAGRAM.md)
@@ -72,7 +77,7 @@ Provider selection happens at module DI binding time, not inside services.
 - `investment_asset_taxonomy` is now user-owned (`userId` FK) and all read/write paths are tenant scoped.
 - Recurring investment scheduler model is part of canonical schema (`investment_contribution_plans` + recurring metadata in `investment_events`).
 - Baseline schema SQL and alter SQL are both updated in `server/prisma/sql/`.
-- Investment cash reporting separates gross contributions, actual receipts and observed valuations. Zero valuations are valid; expected benefits are not cash or wealth. See the [implemented behavior and limitations](docs/INDEX.md#investment-cash-activity).
+- Investment cash reporting separates gross contributions, actual receipts and observed valuations. Zero valuations are valid; expected benefits are not cash or wealth. See the [financial rules](docs/FINANCIAL_RULES.md) and [known gaps](docs/KNOWN_GAPS.md#deferred-work-and-deployment-boundaries).
 - Investment creation/update and contribution/withdrawal commands use an internal provider-selected financial workflow boundary. Database writes use serializable transactions; mock writes use staged, process-local stores. This does not synchronize data between providers.
 - Benefit-driven closures record nullable `closedAt` and `closingBenefitId` evidence. Existing databases require the [closure metadata upgrade](server/prisma/sql/add_investment_closure_metadata.sql); it has been prepared, not applied. See [deployment guidance](docs/DATA_MODEL_AND_SCHEMA.md#investment-closure-evidence).
 
@@ -107,9 +112,15 @@ my-financial/
       schema.prisma
   docs/
     INDEX.md
+    PRODUCT_SCOPE.md
     ARCHITECTURE.md
+    FINANCIAL_RULES.md
     DATA_MODEL_AND_SCHEMA.md
+    DATA_VISUALIZATION_STANDARDS.md
+    DECISIONS.md
+    KNOWN_GAPS.md
     reference/
+      audit/
       diagrams/
       er-diagrams/
 ```
@@ -133,14 +144,12 @@ DB_PROVIDER="mock"
 JWT_SECRET="change-me"
 JWT_EXPIRES_IN="7d"
 PORT=5000
-FRONTEND_URL="http://localhost:3000"
+FRONTEND_URL="http://localhost:5173"
 ```
 
-Create client `.env`:
+`FRONTEND_URL` (or `FRONTEND_URLS`) sets the allowed CORS origin; `http://localhost:5173` is Vite's default dev server origin, so adjust it if you configure another port.
 
-```env
-REACT_APP_API_URL=http://localhost:5000
-```
+The client needs no `.env` for the API: it calls a relative `/api` path (`client/src/api/client.ts`), which the Vite dev server proxies to `http://localhost:5000` (`client/vite.config.ts`).
 
 ### 3) Prepare an existing database
 
@@ -213,6 +222,8 @@ session startup load saved preferences, including when a user profile is cached.
 The header theme shortcut saves immediately through the same persistence path.
 Theme changes apply after successful saves, and failed saves preserve the previous
 appearance. Settings and the header share a save lock to prevent overlapping writes.
+
+The upgrade scripts named below are **not present in this checkout** (only `add_investment_closure_metadata.sql` exists; see [known gap F10](docs/KNOWN_GAPS.md#architecture-and-financial-integrity-findings) and [Upgrade script availability](docs/DATA_MODEL_AND_SCHEMA.md#upgrade-script-availability)). Do not assume they have been applied; supply or confirm them before upgrading an existing database.
 
 For an existing PostgreSQL/Supabase database:
 

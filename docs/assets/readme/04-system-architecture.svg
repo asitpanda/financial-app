@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="880" viewBox="0 0 1600 880" role="img" aria-labelledby="title desc">
+<title id="title">My Financial — System Architecture</title><desc id="desc">Logical architecture showing the client, HTTP boundary, domain services, calculation owners, repositories, workflow sessions, provider adapters and applicable investment synchronization. Governing architecture; known deviations remain.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#28577a"/></marker><marker id="sync" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#16806e"/></marker></defs>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="1600" height="880" rx="0" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+<g transform="translate(30 28)" stroke="#176c83" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 31 10 16 18 1 10Z M1 17l15 8 15-8 M1 24l15 8 15-8"/>
+</g>
+<text x="80" y="51" font-size="37" fill="#142c46" font-weight="700" text-anchor="start">My Financial — System Architecture</text>
+<text x="82" y="83" font-size="20" fill="#4c657b" font-weight="400" text-anchor="start">Modular application · Financial domain intelligence · Provider-backed persistence</text>
+<rect x="24" y="118" width="425" height="100" rx="12" fill="#eaf4fc" stroke="#83accf" stroke-width="1.5"/>
+<g transform="translate(45 146)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="1" y="2" width="30" height="22" rx="2"/><path d="M16 24v7m-9 0h18"/>
+</g>
+<text x="93" y="157" font-size="23" fill="#142c46" font-weight="700" text-anchor="start">Presentation</text>
+<text x="93" y="185" font-size="15" fill="#45617a" font-weight="400" text-anchor="start">React · TypeScript · Hooks · Query · Axios</text>
+<rect x="24" y="252" width="425" height="100" rx="12" fill="#edf4fb" stroke="#83accf" stroke-width="1.5"/>
+<g transform="translate(45 280)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M10 6 2 16l8 10m12-20 8 10-8 10M19 3l-6 26"/>
+</g>
+<text x="93" y="291" font-size="23" fill="#142c46" font-weight="700" text-anchor="start">HTTP &amp; Security Boundary</text>
+<text x="93" y="319" font-size="15" fill="#45617a" font-weight="400" text-anchor="start">Controllers · JWT · DTOs · Exception handling</text>
+<path d="M236 218 V251" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M449 302 H481" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="482" y="118" width="592" height="286" rx="12" fill="#f2f7fb" stroke="#96b6d1" stroke-width="1.5"/>
+<g transform="translate(500 132)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 31 10 16 18 1 10Z M1 17l15 8 15-8 M1 24l15 8 15-8"/>
+</g>
+<text x="545" y="156" font-size="25" fill="#142c46" font-weight="700" text-anchor="start">Domain Services</text>
+<rect x="500" y="172" width="556" height="49" rx="7" fill="#dff2ed" stroke="#94c5b8" stroke-width="1.5"/>
+<text x="778" y="193" font-size="20" fill="#155d56" font-weight="700" text-anchor="middle">DashboardService</text>
+<text x="778" y="211" font-size="15" fill="#366f68" font-weight="400" text-anchor="middle">Cross-domain financial composition</text>
+<rect x="500" y="242" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(510 254)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2 29h29M5 25v-8h6v8m5 0V10h6v15m5 0V3h4v22"/>
+</g>
+<text x="550" y="265" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Investments</text>
+<text x="550" y="284" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="687" y="242" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(697 254)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2 9h27l-7-7m7 21H2l7 7"/>
+</g>
+<text x="737" y="265" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Transactions</text>
+<text x="737" y="284" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="874" y="242" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(884 254)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="15" cy="17" r="13"/><circle cx="15" cy="17" r="7"/><path d="m15 17 15-15m-1 0v7h-7"/>
+</g>
+<text x="924" y="265" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Goals</text>
+<text x="924" y="284" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="500" y="305" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(510 317)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="2" y="7" width="28" height="23" rx="4"/><path d="M2 11 23 2l4 5m3 10H19v7h11"/>
+</g>
+<text x="550" y="328" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Accounts</text>
+<text x="550" y="347" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="687" y="305" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(697 317)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="2" y="6" width="28" height="24" rx="3"/><path d="M2 13h28M9 2v8M23 2v8M9 20h3m7 0h3"/>
+</g>
+<text x="737" y="328" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Events</text>
+<text x="737" y="347" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="874" y="305" width="181" height="54" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<g transform="translate(884 317)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 29 7v10c0 7-6 11-13 15C9 28 3 24 3 17V7Z M9 16l5 5 9-10"/>
+</g>
+<text x="924" y="328" font-size="17" fill="#142c46" font-weight="700" text-anchor="start">Plans &amp; Benefits</text>
+<text x="924" y="347" font-size="14" fill="#516b80" font-weight="400" text-anchor="start">Service</text>
+<rect x="1106" y="118" width="470" height="286" rx="12" fill="#123b49" stroke="#2d8b89" stroke-width="1.5"/>
+<g transform="translate(1124 132)" stroke="#a7e8dc" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="5" y="1" width="23" height="30" rx="3"/><path d="M9 6h15v6H9zM10 18h3m7 0h3m-13 7h3m7 0h3"/>
+</g>
+<text x="1169" y="156" font-size="24" fill="#fff" font-weight="700" text-anchor="start">Financial Calculation Core</text>
+<rect x="1123" y="175" width="436" height="62" rx="8" fill="#205c59" stroke="#6db6a7" stroke-width="1.5"/>
+<g transform="translate(1135 189)" stroke="#c4eee9" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2 29h29M5 25v-8h6v8m5 0V10h6v15m5 0V3h4v22"/>
+</g>
+<text x="1177" y="200" font-size="20" fill="#fff" font-weight="700" text-anchor="start">Investment Calculation Engine</text>
+<text x="1177" y="221" font-size="16" fill="#d2e7ee" font-weight="400" text-anchor="start">Flows · Valuation · Position · P/L</text>
+<rect x="1123" y="247" width="436" height="62" rx="8" fill="#245675" stroke="#82b5da" stroke-width="1.5"/>
+<g transform="translate(1135 261)" stroke="#c4eee9" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M2 9h27l-7-7m7 21H2l7 7"/>
+</g>
+<text x="1177" y="272" font-size="20" fill="#fff" font-weight="700" text-anchor="start">Transaction Calculation Engine</text>
+<text x="1177" y="293" font-size="16" fill="#d2e7ee" font-weight="400" text-anchor="start">Running balances · Cash flow · Reporting</text>
+<rect x="1123" y="319" width="436" height="62" rx="8" fill="#3b4668" stroke="#a6afd1" stroke-width="1.5"/>
+<g transform="translate(1135 333)" stroke="#c4eee9" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 31 10 16 18 1 10Z M1 17l15 8 15-8 M1 24l15 8 15-8"/>
+</g>
+<text x="1177" y="344" font-size="20" fill="#fff" font-weight="700" text-anchor="start">Analytics &amp; Shared Helpers</text>
+<text x="1177" y="365" font-size="16" fill="#d2e7ee" font-weight="400" text-anchor="start">Periods · Classification · Schedules · Goals</text>
+<path d="M1074 266 H1105" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M778 404 V439" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="482" y="440" width="592" height="178" rx="12" fill="#f1f5f9" stroke="#a6bacb" stroke-width="1.5"/>
+<g transform="translate(500 450)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="16" cy="6" rx="14" ry="5"/><path d="M2 6v20c0 7 28 7 28 0V6M2 16c0 7 28 7 28 0"/>
+</g>
+<text x="544" y="477" font-size="24" fill="#142c46" font-weight="700" text-anchor="start">Financial Workflow &amp; Persistence</text>
+<rect x="500" y="489" width="267" height="57" rx="7" fill="#ffffff" stroke="#bacddd" stroke-width="1.5"/>
+<text x="633.5" y="512" font-size="19" fill="#142c46" font-weight="700" text-anchor="middle">Feature Repositories</text>
+<text x="633.5" y="534" font-size="15" fill="#4e687c" font-weight="400" text-anchor="middle">Ordinary data access</text>
+<rect x="783" y="489" width="273" height="57" rx="7" fill="#def0e9" stroke="#9ac5b8" stroke-width="1.5"/>
+<text x="919.5" y="512" font-size="17" fill="#215e55" font-weight="700" text-anchor="middle">FinancialWorkflowRepository</text>
+<text x="919.5" y="534" font-size="15" fill="#386f65" font-weight="400" text-anchor="middle">Applicable unit of work</text>
+<path d="M634 546 V558" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<path d="M920 546 V558" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="500" y="560" width="556" height="43" rx="6" fill="#dce7f0" stroke="#b5c9d9" stroke-width="1.5"/>
+<text x="778" y="579" font-size="19" fill="#142c46" font-weight="700" text-anchor="middle">Datasource Ports &amp; Provider Sessions</text>
+<text x="778" y="596" font-size="13" fill="#48677d" font-weight="400" text-anchor="middle">Provider contracts · Module DI selects the provider</text>
+<rect x="24" y="440" width="425" height="178" rx="12" fill="#f7fafc" stroke="#c5d3df" stroke-width="1.5"/>
+<text x="45" y="474" font-size="22" fill="#142c46" font-weight="700" text-anchor="start">Architectural principles</text>
+<text x="45" y="506" font-size="15" fill="#405d73" font-weight="400" text-anchor="start">• HTTP-only controllers</text>
+<text x="45" y="534" font-size="15" fill="#405d73" font-weight="400" text-anchor="start">• Services orchestrate; calculation owners compute</text>
+<text x="45" y="562" font-size="15" fill="#405d73" font-weight="400" text-anchor="start">• Provider-independent persistence</text>
+<text x="45" y="590" font-size="15" fill="#405d73" font-weight="400" text-anchor="start">• Coordinated financial writes where applicable</text>
+<rect x="1106" y="462" width="470" height="106" rx="10" fill="#e6f4ee" stroke="#7fb8a5" stroke-width="1.5"/>
+<g transform="translate(1125 480)" stroke="#16806e" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M28 12A13 13 0 0 0 5 8L2 13m0-9v9h9M4 20a13 13 0 0 0 23 4l3-5m0 9v-9h-9"/>
+</g>
+<text x="1170" y="489" font-size="22" fill="#155f53" font-weight="700" text-anchor="start">Applicable investment writes</text>
+<text x="1170" y="516" font-size="18" fill="#245e54" font-weight="400" text-anchor="start">Derived-value synchronization</text>
+<text x="1170" y="539" font-size="16" fill="#47756a" font-weight="400" text-anchor="start">Reuses InvestmentCalculationEngine</text>
+<path d="M1576 514 H1590 V206 H1560" fill="none" stroke="#16806e" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#sync)"/>
+<path d="M778 618 V641" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="24" y="642" width="1552" height="145" rx="12" fill="#f4f8fb" stroke="#a9c0d2" stroke-width="1.5"/>
+<g transform="translate(44 655)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="16" cy="6" rx="14" ry="5"/><path d="M2 6v20c0 7 28 7 28 0V6M2 16c0 7 28 7 28 0"/>
+</g>
+<text x="89" y="677" font-size="24" fill="#142c46" font-weight="700" text-anchor="start">Provider Adapters &amp; Data Storage</text>
+<rect x="45" y="695" width="309" height="54" rx="7" fill="#e1effc" stroke="#a5bfd4" stroke-width="1.5"/>
+<g transform="translate(59 705)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 31 10 16 18 1 10Z M1 17l15 8 15-8 M1 24l15 8 15-8"/>
+</g>
+<text x="102" y="728" font-size="21" fill="#142c46" font-weight="700" text-anchor="start">Prisma Adapters</text>
+<path d="M354 722 H388" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="390" y="695" width="375" height="54" rx="7" fill="#fff" stroke="#b8cbdc" stroke-width="1.5"/>
+<g transform="translate(405 705)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="16" cy="6" rx="14" ry="5"/><path d="M2 6v20c0 7 28 7 28 0V6M2 16c0 7 28 7 28 0"/>
+</g>
+<text x="450" y="728" font-size="20" fill="#142c46" font-weight="700" text-anchor="start">PostgreSQL / Supabase</text>
+<rect x="835" y="695" width="309" height="54" rx="7" fill="#e5ebf2" stroke="#a5bfd4" stroke-width="1.5"/>
+<g transform="translate(849 705)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M16 2 31 10 16 18 1 10Z M1 17l15 8 15-8 M1 24l15 8 15-8"/>
+</g>
+<text x="892" y="728" font-size="21" fill="#142c46" font-weight="700" text-anchor="start">Mock Adapters</text>
+<path d="M1144 722 H1178" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<rect x="1180" y="695" width="375" height="54" rx="7" fill="#fff" stroke="#b8cbdc" stroke-width="1.5"/>
+<g transform="translate(1195 705)" stroke="#147b82" stroke-width="2.7" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="16" cy="6" rx="14" ry="5"/><path d="M2 6v20c0 7 28 7 28 0V6M2 16c0 7 28 7 28 0"/>
+</g>
+<text x="1240" y="728" font-size="20" fill="#142c46" font-weight="700" text-anchor="start">Process-local mock stores</text>
+<path d="M199 749 V771 H990" fill="none" stroke="#16806e" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<path d="M989 749 V771 H1565 V568" fill="none" stroke="#16806e" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#sync)"/>
+<path d="M40 813 H80" fill="none" stroke="#28577a" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arrow)"/>
+<text x="92" y="818" font-size="15" fill="#486277" font-weight="400" text-anchor="start">Dependency / invocation</text>
+<path d="M355 813 H395" fill="none" stroke="#16806e" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6" marker-end="url(#sync)"/>
+<text x="407" y="818" font-size="15" fill="#486277" font-weight="400" text-anchor="start">Applicable derived-value synchronization</text>
+<text x="1572" y="818" font-size="15" fill="#486277" font-weight="700" text-anchor="end">Logical view</text>
+<text x="800" y="855" font-size="17" fill="#5b7082" font-weight="400" text-anchor="middle">Governing architecture · Existing boundary, calculation ownership and atomicity deviations are documented separately.</text>
+</g></svg>

@@ -71,10 +71,11 @@ flowchart LR
 - Server services do not know whether the adapter is Prisma or mock.
 - Provider selection happens in module dependency injection.
 - Stable repositories depend on datasource ports, not concrete adapters.
-- Prisma is the persistence source of truth for database-backed modes.
+- Prisma is the persistence source of truth for database-backed modes, with SQL-only constraints noted in [DATA_MODEL_AND_SCHEMA.md](../../DATA_MODEL_AND_SCHEMA.md#source-of-truth-order).
 - Investment creation/update and contribution/withdrawal commands use the workflow session for coordinated lookups and writes, while retaining existing feature repositories and service rules.
-- The optional database transaction handle is passed through to existing repository writes; services do not query Prisma directly. Mock adapters see staged stores during the workflow and committed stores otherwise.
+- The optional database transaction handle is passed through to existing repository writes. Mock adapters see staged stores during the workflow and committed stores otherwise.
 - Mock success publishes staged records together; failures discard them. No database connection, durable storage or cross-provider data copying is implied.
+- This diagram shows the mandatory flow. Existing deviations and violations (for example the Auth, taxonomy and plan services) are listed in [ARCHITECTURE.md](../../ARCHITECTURE.md#existing-deviations-and-violations) and are not drawn here.
 
 ## Transactions server reads and writes
 
@@ -108,4 +109,4 @@ flowchart TB
     MOCK -->|existing derived investment synchronization| INV
 ```
 
-Reporting is read-only. Grid reads calculate row balances but never call reporting aggregation. The investment analytics service remains investment-specific; cash reporting reuses its applicable period generator, not its fact-loading orchestration. No new reporting module, repository, table or provider conditional is introduced. The client migration to the separated endpoints follows this server-only rollout.
+Reporting is read-only. Grid reads calculate row balances but never call reporting aggregation. The investment analytics service remains investment-specific; cash reporting reuses its applicable period generator, not its fact-loading orchestration. No new reporting module, repository, table or provider conditional is introduced. The client consumes both endpoints independently (see [Transactions screen](../../DATA_VISUALIZATION_STANDARDS.md#transactions-screen)).

@@ -10,10 +10,14 @@ Data shape and relationships are governed in this order:
 
 Rules:
 
-- Prisma is the canonical persistence schema.
+- Prisma is the canonical persistence schema for application types, with additional constraints (for example a metadata validation trigger) present only in SQL under `server/prisma/sql/`. The ER reference states the opposite precedence (SQL canonical). The authority between them is an open decision: [DEC-007](./DECISIONS.md#dec-007-schema-authority-and-deployment-path), [K02](./KNOWN_GAPS.md#documentation-conflicts).
 - Feature-owned record types must mirror Prisma field names and nullability for the models that feature owns.
 - Mock data must stay shape-compatible with feature-owned record types.
 - `server/src/domain/types.ts` is a shared-core placeholder only; do not add feature-owned record shapes there.
+
+## Upgrade script availability
+
+Only three persistence artifacts exist in this checkout: `server/prisma/schema.prisma`, `server/prisma/sql/core_schema.sql` (fresh baseline) and `server/prisma/sql/add_investment_closure_metadata.sql` (prepared, not applied). There is no migration directory. Sections of this guide and the README reference six further upgrade scripts that are **not present**: `add_goal_tracking.sql`, `rename_equity_asset_type_label.sql`, `add_user_preferences.sql`, `add_theme_preferences.sql`, `add_user_preferences_timestamps.sql` and `add_date_format_preferences.sql`. The deployed schema state is Unverified. Do not run the fresh baseline over an existing database as an upgrade. See [F10](./KNOWN_GAPS.md#architecture-and-financial-integrity-findings), [K03](./KNOWN_GAPS.md#documentation-conflicts) and [DEC-007](./DECISIONS.md#dec-007-schema-authority-and-deployment-path).
 
 ## Active Models
 
@@ -31,8 +35,9 @@ Current core models:
 - InvestmentBenefit
 - InvestmentContributionPlan
 - ValuationSnapshot
-
-## Relationship Highlights
+- UserPreferences
+- LockerEntity
+- LockerRecord
 
 - User owns categories, accounts, transactions, goals, investments, and valuation snapshots.
 - User owns investment asset taxonomy nodes (`investment_asset_taxonomy.userId`).
@@ -40,8 +45,8 @@ Current core models:
 - Paginated Transaction rows derive nullable `categoryName`, `categoryIcon` and `categoryColor` from the owner's current Category for presentation. These are response-only projections, not persisted or historical snapshots; `categoryLabelSnapshot` is preserved. Mock Category CRUD and transaction page enrichment share a process-local live category store. No schema change is required.
 - Goal is optionally linked from transactions.
 - FinancialAccount can be source/destination for transactions and is the optional primary account on an investment (`investment.accountId`); it does not directly fund investment events or contribution plans.
-- `AppMetaConfigRef` is a self-referencing, shared reference table (`module`/`configType`/`parentId`) that is the source of truth for investment `assetType`/`assetCategory` classification; `investment.assetTypeMetaId`/`assetCategoryMetaId` are required FKs into it.
-- The `EQUITY` asset type displays as **Market**. Its code, reference ID, child categories and accounting treatment remain unchanged. For existing databases, apply [rename_equity_asset_type_label.sql](../server/prisma/sql/rename_equity_asset_type_label.sql); fresh SQL seeds and mock metadata use the new label. This does not rename user-owned taxonomy nodes or Private Equity.
+- `AppMetaConfigRef` is a self-referencing, shared reference table (`module`/`configType`/`parentId`) that is the source of truth for investment `assetType`/`assetCategory` classification; `investment.assetTypeMetaId`/`assetCategoryMetaId` are foreign keys into it. They are declared nullable in `schema.prisma` and in the SQL columns; the investment create path requires a classification (`InvestmentsService.assertInvestmentCrudRules`), and `server/prisma/sql/core_schema.sql` carries a trigger that validates the referenced metadata. Whether classification is required at the storage layer is part of the open schema-authority decision ([DEC-007](./DECISIONS.md#dec-007-schema-authority-and-deployment-path), K02).
+- The `EQUITY` asset type displays as **Market**. Its code, reference ID, child categories and accounting treatment remain unchanged. For existing databases, `server/prisma/sql/rename_equity_asset_type_label.sql` is the referenced upgrade; it is not present in this checkout (see [Upgrade script availability](#upgrade-script-availability)). Fresh SQL seeds and mock metadata use the new label. This does not rename user-owned taxonomy nodes or Private Equity.
 - Investment can reference primary account, required asset type/category meta refs, and optional taxonomy, and owns events, plans, snapshots and benefits.
 - `Investment.closingBenefitId` is a nullable unique FK to `InvestmentBenefit.id`, separate from the benefit's owning `investmentId`. It identifies final settlement evidence and uses restricted deletion.
 - Asset taxonomy is hierarchical (`parentId` self-reference), tenant-scoped by user, and remains an optional organizational bucket; it can carry optional `defaultAssetTypeMetaId`/`defaultAssetCategoryMetaId` hints into `AppMetaConfigRef` but is never the authoritative source of asset classification.
@@ -64,19 +69,9 @@ through GoalsService. Its counts, ordered three-row projection and nullable
 bounded progress are runtime reporting only; Dashboard does not reconstruct
 funding from transactions or add retirement wealth to goal balances.
 
-- Savings preserves existing behavior: expenses subtract; other transaction types add.
-- Purchase counts expenses as purchases/payments and income as refunds; transfers
-	and investment transactions do not advance purchase progress.
-- Linking an income transaction to a purchase goal means it is a purchase refund,
-	not general earnings. Account movement and transaction type remain unchanged.
-- Transaction creation, correction, reassignment, and deletion apply the same
-	mode-aware effects in both database and mock repositories.
+- Savings and Purchase modes apply different linked-transaction effects; the rules are owned by [C27](./FINANCIAL_RULES.md#c27-goal-funding-delta). Transaction creation, correction, reassignment and deletion apply the same mode-aware effects in both database and mock repositories.
 
-For existing databases, apply `server/prisma/sql/add_goal_tracking.sql`, then run
-`npx prisma generate` from `server`. The upgrade preserves stored totals and
-infers opening amounts under the previous Savings rules. Existing goals default
-to Savings; select Purchase through Edit Goal when appropriate. Changing mode
-recalculates the total without rewriting transactions.
+For existing databases, `server/prisma/sql/add_goal_tracking.sql` is referenced as the upgrade (see [Upgrade script availability](#upgrade-script-availability): it is not present in this checkout), followed by `npx prisma generate` from `server`. Per the referenced upgrade design, it preserves stored totals and infers opening amounts under the previous Savings rules; existing goals default to Savings, and changing mode recalculates the total without rewriting transactions.
 
 Common on-delete behavior:
 
@@ -120,7 +115,7 @@ Provider mode does not change schema shape:
 
 Investment derived-value synchronization uses `InvestmentCalculationEngine` in both Prisma and mock adapters. Adapters provide complete confirmed as-of event facts and the latest eligible snapshot, then persist current value and net principal within existing write boundaries. Mock is a schema-compatible datasource, not a separate financial calculation policy. Savings-insurance values without snapshots use the same funding estimate in both providers. This changes subsequent synchronization only; no seed rewriting, schema migration or bulk correction is performed.
 
-Adapters preserve the feature-facing record contracts. Investment-related mock adapters share process-local live financial stores; correction and valuation operations use synchronous rollback-protected mutations across those stores. Investment creation/update and cash-entry orchestration use a provider-selected financial workflow session: serializable Prisma transactions in database modes, or isolated staged stores in mock mode. Failed mock workflows publish no partial writes; conflicting concurrent edits are rejected. Mock atomicity is not durable storage or cross-process isolation, and does not copy data between providers.
+Adapters preserve the feature-facing record contracts. Atomicity of investment writes, mock staging and replay behavior is owned by [P-07](./FINANCIAL_RULES.md#p-07-atomic-workflows-replay-and-provider-parity); the architectural boundary is in [ARCHITECTURE.md](./ARCHITECTURE.md#architecture-contract). Mock atomicity is not durable storage or cross-process isolation and does not copy data between providers.
 
 ## Investment Closure Evidence
 
@@ -133,11 +128,9 @@ confirmed activity. These fields are controlled by settlement commands, not
 investment-edit inputs.
 
 Existing closed rows remain null: `lastValuationAt` is not reliable closure
-evidence and is not used to backfill them. Closed performance is unavailable
-without explicit closure evidence and capital events; recorded receipts remain
-available. Lifetime analytics separate currencies and exclude closed holdings
-from current wealth and allocation. Their history coverage is partial, not a
-claim that every prior cash flow is known.
+evidence and is not used to backfill them. Closure and performance semantics are
+owned by [P-09](./FINANCIAL_RULES.md#p-09-closure-and-settlement) and
+[C07](./FINANCIAL_RULES.md#c07-settlement-and-closure).
 
 For existing databases, apply `server/prisma/sql/add_investment_closure_metadata.sql`
 before deploying the updated Prisma client. The upgrade adds nullable columns,
@@ -154,24 +147,15 @@ requires no SQL execution.
 
 ## Investment Financial Data Semantics
 
-- `totalInvested` retains its legacy net-capital meaning for ordinary investments;
-  it is not the gross-return denominator and may be negative after profit payouts.
-- Summary `totalContributed` and `totalReceived`, period opening/receipt fields,
-  maturity coverage counts, `lifetimePerformance` and `widgets.wealthGrowthBreakdown` are derived response fields,
-  not new persisted columns.
-- The wealth bridge uses existing holding creation dates, dated events, snapshots and closure evidence. Its onboarding baseline is creation-day closing wealth in UTC, not historical principal or policy coverage. Missing dated evidence is unavailable; runtime estimates are never persisted. Existing mutable records do not certify complete history or reconstruct knowledge before later corrections. No database entities, artificial snapshots or additional manual inputs are introduced.
-- Confirmed withdrawals and benefit receipts are external receipts; retained
-  income remains inside the investment. Expected benefits/plans are not balances.
-- Main Dashboard financial wealth history is a derived, partial recorded-history read, not a new entity. Opening account balances are documented as cash present at account creation; the supported series begins after the current eligible-account cohort's latest creation day, using dated linked activity and the shared Investment wealth resolver. Account cash history and explicit as-of Dashboard balances now reuse `TransactionCalculationEngine`; future transactions are excluded rather than copied into the current reporting endpoint. Legacy account balance reads used by write validation are unchanged. It does not reconstruct earlier balances or immutable historical knowledge. Missing evidence and incompatible currencies remain unavailable; current balances are not copied into past dates. No schema changes or persisted estimates are introduced.
-- Valuations accept zero. Funding adjustments change the derived current estimate,
-  not the original snapshot; future facts are excluded from current calculations.
-- New withdrawals use `INVESTMENT` transactions. Old income-classified withdrawals
-  and stale stored investment values are not bulk-rewritten by the closure upgrade.
-  Derived values refresh on subsequent activity or valuation writes.
+This section states what is persisted and what is derived. Financial meaning is owned by [FINANCIAL_RULES.md](./FINANCIAL_RULES.md).
 
-See the [API contract changes](./ARCHITECTURE.md#investment-api-contract-changes)
-and [implemented behavior](./INDEX.md#aggregate-investment-performance) for
-response nullability, history coverage and calculation scope.
+- `totalInvested` is a persisted legacy field with net-capital meaning for ordinary investments ([C05](./FINANCIAL_RULES.md#c05-net-principal)). It may be negative after profit payouts.
+- Summary `totalContributed` and `totalReceived`, period opening/receipt fields, maturity coverage counts, `lifetimePerformance`, `widgets.wealthGrowthBreakdown`, the Dashboard recorded wealth history and the transaction reporting projections are **derived response fields, not persisted columns**. No database entities, artificial snapshots or additional manual inputs back them. Missing dated evidence is unavailable ([C13](./FINANCIAL_RULES.md#c13-wealth-growth-bridge), [C15](./FINANCIAL_RULES.md#c15-recorded-overall-wealth)).
+- **Read versus write persistence:** reading never persists estimated values. Financial writes synchronize persisted derived values (`currentValue`, net principal, source and date) through the calculation engine ([C33](./FINANCIAL_RULES.md#c33-derived-value-synchronization)). The original snapshot is never modified. Future facts are excluded from current calculations.
+- Zero is a valid snapshot value. Withdrawals created now use `INVESTMENT` transactions; old income-classified withdrawals and stale stored values are not bulk-rewritten by the closure upgrade and refresh on subsequent activity or valuation writes ([C33](./FINANCIAL_RULES.md#c33-derived-value-synchronization), DEC-014).
+- Legacy account balance reads used by write validation are unchanged and unbounded by date ([C16](./FINANCIAL_RULES.md#c16-current-account-balance)); the as-of Dashboard cash path reuses `TransactionCalculationEngine` ([C18](./FINANCIAL_RULES.md#c18-ledger-running-balance)). The opening account balance is cash present at account creation, with no effective-date entity (DEF-07 in [KNOWN_GAPS.md](./KNOWN_GAPS.md#deferred-work-and-deployment-boundaries)).
+
+See the [API contract changes](./ARCHITECTURE.md#investment-api-contract-changes) for response nullability, history coverage and calculation scope.
 
 ## Transaction cash reporting projections
 
@@ -196,7 +180,7 @@ rows receive the timestamp upgrade time, not reconstructed historical times.
 Apply `server/prisma/sql/add_date_format_preferences.sql` to add `dateFormat`
 with its default for existing users. This field controls UI formatting only;
 financial date values, API serialization, and scheduling remain unchanged.
-Fresh baseline schemas already include all these fields. The
+Fresh baseline schemas already include all these fields. The referenced upgrade scripts named above (`add_user_preferences.sql`, `add_theme_preferences.sql`, `add_user_preferences_timestamps.sql`, `add_date_format_preferences.sql`) are not present in this checkout; see [Upgrade script availability](#upgrade-script-availability). The
 service also resolves defaults when a legacy user has no row. These values never
 alter ledger currency or amounts.
 

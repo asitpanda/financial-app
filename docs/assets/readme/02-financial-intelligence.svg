@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="360" viewBox="0 0 1120 360" role="img" aria-labelledby="title desc">
+  <title id="title">Financial intelligence: from recorded facts to useful financial questions</title>
+  <desc id="desc">Actual movements and holding facts, plus separately identified observed valuations, support wealth position, available cash, investment performance, retirement wealth and insurance insights. A separate amber path carries expected activity into future commitments and expected receipt outlook, not actual cash or current wealth. Retirement wealth is a recorded bucket, not a projection. Results may be estimated or unavailable; history is partial and no currency conversion is provided.</desc>
+  <defs>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      .label{font-size:21px;font-weight:700;fill:#172033}
+      .body{font-size:18px;fill:#5b667a}
+      .small{font-size:16px;fill:#5b667a}
+    </style>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L6 4L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker>
+  </defs>
+  <rect width="1120" height="360" fill="#FFFFFF"/>
+  <g transform="translate(36 36)">
+    <path d="M0 0V72" stroke="#2563eb" stroke-width="4"/>
+    <text x="20" y="27" class="label">Actual movements</text>
+    <text x="20" y="54" class="body">Cash, events + holding facts</text>
+    <path d="M0 98V170" stroke="#155e75" stroke-width="4" stroke-dasharray="2 6" stroke-linecap="round"/>
+    <text x="20" y="125" class="label">Observed valuations</text>
+    <text x="20" y="152" class="body">Dated snapshots</text>
+    <path d="M0 212V284" stroke="#d97706" stroke-width="4" stroke-dasharray="6 5"/>
+    <text x="20" y="239" class="label">Expected activity</text>
+    <text x="20" y="266" class="body">Plans + future benefits</text>
+  </g>
+  <path d="M312 72H350V103H395" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M312 170H350V145H395" fill="none" stroke="#155e75" stroke-width="2" stroke-dasharray="2 6" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <path d="M420 48H670L695 75V196L670 223H420L395 196V75Z" fill="#121a2a"/>
+  <text x="545" y="91" text-anchor="middle" font-size="22" font-weight="700" fill="#f8fafc">Position + performance</text>
+  <path d="M435 111H655" stroke="#334155"/>
+  <text x="545" y="143" text-anchor="middle" font-size="20" fill="#a5f3fc"><tspan x="545">Financial calculations</tspan><tspan x="545" dy="26">&amp; classification</tspan></text>
+  <text x="545" y="202" text-anchor="middle" font-size="18" fill="#aab7ca">Scope / date / evidence</text>
+  <path d="M695 135H731M731 54V210" stroke="#64748b" stroke-width="2" fill="none"/>
+  <g fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M731 54H759"/><path d="M731 93H759"/><path d="M731 132H759"/>
+    <path d="M731 171H759"/><path d="M731 210H759"/>
+  </g>
+  <g class="label">
+    <text x="778" y="61">Wealth position</text>
+    <text x="778" y="100">Cash availability</text>
+    <text x="778" y="139">Investment performance</text>
+    <text x="778" y="178">Retirement wealth</text>
+    <text x="778" y="217">Insurance insights</text>
+  </g>
+  <path d="M312 284H395" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+  <rect x="395" y="254" width="300" height="60" rx="30" fill="#fef3c7"/>
+  <text x="545" y="291" text-anchor="middle" font-size="22" font-weight="700" fill="#92400e">Outlook, not actual cash</text>
+  <path d="M695 284H759" fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+  <text x="778" y="278" font-size="21" font-weight="700" fill="#92400e">Future commitments</text>
+  <text x="778" y="307" font-size="18" fill="#92400e">Expected receipt outlook</text>
+</svg>

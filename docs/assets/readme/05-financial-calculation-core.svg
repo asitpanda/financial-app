@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="440" viewBox="0 0 1120 440" role="img" aria-labelledby="title desc">
+  <title id="title">Financial calculation ownership: shared meaning, explicit evidence</title>
+  <desc id="desc">Loaded financial facts and explicit reporting dates feed three visually distinct responsibilities: the Investment Calculation Engine, Transaction Calculation Engine, and Analytics and Shared Financial Helpers. Services and analytics compose reporting results for Dashboard, Investments and Transactions. Applicable derived-value synchronization connects specifically to investment engine output on writes. A conceptual core illustrates the single-owner governing principle, not one implemented service. Consolidation is incomplete, including account balances, cadence and client aggregation.</desc>
+  <defs>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      .label{font-size:21px;font-weight:700;fill:#172033}
+      .body{font-size:18px;fill:#5b667a}
+      .small{font-size:16px;fill:#5b667a}
+    </style>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L6 4L0 7" fill="none" stroke="#64748b" stroke-width="1.5"/></marker>
+  </defs>
+  <rect width="1120" height="440" fill="#FFFFFF"/>
+  <text x="560" y="40" text-anchor="middle" font-size="24" font-weight="600" fill="#155e75">One Business Rule &#183; One Authoritative Owner &#183; Multiple Consumers</text>
+  <path d="M40 89V174M40 89H54M40 174H54" fill="none" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="66" y="111" class="label">Financial facts</text>
+  <text x="66" y="140" class="body">Ledger / events / observations</text>
+  <text x="66" y="168" class="body">asOf / scope / currency</text>
+  <path d="M190 185V220" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="40" y="232" width="300" height="88" rx="16" fill="#dbeafe"/>
+  <text x="62" y="267" class="label">Service orchestration</text>
+  <text x="62" y="296" class="body">Load facts / invoke owners</text>
+  <g stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M340 276H390"/>
+    <path d="M730 126H780V130H805"/>
+  </g>
+
+  <path d="M428 88H692L730 126V370L692 408H428L390 370V126Z" fill="#121a2a"/>
+  <rect x="412" y="100" width="296" height="100" rx="10" fill="#155e75"/>
+  <text x="560" y="131" text-anchor="middle" font-size="22" font-weight="700" fill="#f8fafc">Investment</text>
+  <text x="560" y="158" text-anchor="middle" font-size="22" font-weight="700" fill="#f8fafc">Calculation Engine</text>
+  <text x="560" y="188" text-anchor="middle" font-size="18" fill="#cffafe">Flows / valuation / position</text>
+  <rect x="412" y="212" width="296" height="100" rx="10" fill="#1e40af"/>
+  <text x="560" y="243" text-anchor="middle" font-size="22" font-weight="700" fill="#f8fafc">Transaction</text>
+  <text x="560" y="270" text-anchor="middle" font-size="22" font-weight="700" fill="#f8fafc">Calculation Engine</text>
+  <text x="560" y="300" text-anchor="middle" font-size="18" fill="#a5f3fc">Balances / cash reporting</text>
+  <rect x="412" y="324" width="296" height="65" rx="10" fill="#334155"/>
+  <text x="560" y="350" text-anchor="middle" font-size="21" font-weight="600" fill="#f8fafc">Analytics &amp; Shared</text>
+  <text x="560" y="377" text-anchor="middle" font-size="21" font-weight="600" fill="#f8fafc">Financial Helpers</text>
+  <path d="M708 180H757V351H805" stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <text x="822" y="119" class="label">Application consumers</text>
+  <text x="822" y="150" class="body">Service-composed responses</text>
+  <path d="M834 173V257M834 181H849M834 216H849M834 251H849" stroke="#059669" stroke-width="2" fill="none"/>
+  <text x="862" y="188" font-size="21" font-weight="600" fill="#172033">Dashboard</text>
+  <text x="862" y="223" font-size="21" font-weight="600" fill="#172033">Investments</text>
+  <text x="862" y="258" font-size="21" font-weight="600" fill="#172033">Transactions</text>
+  <text x="822" y="345" class="label">Investment value sync</text>
+  <text x="822" y="375" class="body">Engine-derived persistence</text>
+  <text x="822" y="403" class="body">on applicable writes</text>
+</svg>

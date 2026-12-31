@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="416" viewBox="0 0 1120 416" role="img" aria-labelledby="title desc">
+  <title id="title">My Financial: one connected financial picture</title>
+  <desc id="desc">Cash and accounts, transactions, investments, insurance, goals and commitments connect around four financial overview metrics: overall financial wealth, available cash, portfolio value and investment profit or loss. No example amounts are shown. Goals remain separate from investment ownership; expected benefits and insurance coverage are not current wealth.</desc>
+  <defs>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      .label{font-size:22px;font-weight:700;fill:#172033}
+      .body{font-size:18px;fill:#5b667a}
+      .icon{fill:none;stroke:#155e75;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+      .link{fill:none;stroke:#cbd5e1;stroke-width:2}
+    </style>
+  </defs>
+  <rect width="1120" height="416" fill="#FFFFFF"/>
+
+  <rect x="388" y="52" width="344" height="312" rx="28" fill="none" stroke="#e2e8f0" stroke-width="1.5"/>
+  <path d="M375 97Q413 97 439 132M745 97Q707 97 681 132M375 208H412M745 208H708M375 325Q413 325 439 284M745 325Q707 325 681 284" class="link"/>
+  <rect x="400" y="64" width="320" height="288" rx="20" fill="#121a2a"/>
+  <text x="424" y="97" font-size="14" font-weight="700" letter-spacing="1.2" fill="#a5f3fc">FINANCIAL OVERVIEW</text>
+  <text x="424" y="139" font-size="22" font-weight="700" fill="#f8fafc">Overall financial wealth</text>
+  <path d="M424 157H696M560 177V259" stroke="#334155" stroke-width="1.5"/>
+  <g fill="none" stroke="#a5f3fc" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M426 181H450V198H426ZM426 181V177H446V181M443 187H450V192H443Z"/>
+    <path d="M580 199H608M584 193V186H589V193M593 193V181H598V193M602 193V175H607V193"/>
+  </g>
+  <g font-size="21" fill="#f8fafc">
+    <text x="424" y="229">Available</text>
+    <text x="424" y="255">cash</text>
+    <text x="580" y="229">Portfolio</text>
+    <text x="580" y="255">value</text>
+  </g>
+  <rect x="420" y="279" width="280" height="53" rx="10" fill="#cffafe"/>
+  <path d="M432 295H446M439 288V302M432 316H446" fill="none" stroke="#155e75" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="462" y="312" font-size="22" font-weight="600" fill="#155e75">Investment P/L</text>
+
+  <g transform="translate(55 60)">
+    <circle cx="28" cy="27" r="27" fill="#cffafe"/>
+    <path d="M12 19H44V39H12ZM12 19V14H39V19M34 26H44V33H34Z" class="icon"/>
+    <text x="72" y="24" class="label">Cash &amp; accounts</text>
+    <text x="72" y="53" class="body">Balances and money held</text>
+  </g>
+  <g transform="translate(55 174)">
+    <circle cx="28" cy="27" r="27" fill="#dbeafe"/>
+    <path d="M12 19H42M35 12L42 19L35 26M44 36H14M21 29L14 36L21 43" class="icon"/>
+    <text x="72" y="24" class="label">Transactions</text>
+    <text x="72" y="53" class="body">Income, expenses, transfers</text>
+  </g>
+  <g transform="translate(55 288)">
+    <circle cx="28" cy="27" r="27" fill="#e2e8f0"/>
+    <path d="M15 43V12M16 14H41L34 23L41 31H16" class="icon"/>
+    <text x="72" y="24" class="label">Financial goals</text>
+    <text x="72" y="53" class="body">Targets and funding progress</text>
+  </g>
+  <g transform="translate(768 60)">
+    <circle cx="28" cy="27" r="27" fill="#cffafe"/>
+    <path d="M12 41H44M16 35V27H22V35M26 35V21H32V35M36 35V13H42V35" class="icon"/>
+    <text x="72" y="24" class="label">Investments</text>
+    <text x="72" y="53" class="body">Holdings, activity, valuations</text>
+  </g>
+  <g transform="translate(768 174)">
+    <circle cx="28" cy="27" r="27" fill="#dbeafe"/>
+    <path d="M28 10L43 16V27Q43 38 28 45Q13 38 13 27V16ZM21 27L26 32L36 22" class="icon"/>
+    <text x="72" y="24" class="label">Insurance</text>
+    <text x="72" y="53" class="body">Policies, premiums, coverage</text>
+  </g>
+  <g transform="translate(768 288)">
+    <circle cx="28" cy="27" r="27" fill="#fef3c7"/>
+    <path d="M13 16H43V42H13ZM13 23H43M21 12V20M35 12V20M21 31H27M33 31H36" class="icon"/>
+    <text x="72" y="24" class="label">Commitments</text>
+    <text x="72" y="53" class="body">Plans and expected benefits</text>
+  </g>
+</svg>

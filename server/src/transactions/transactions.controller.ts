@@ -18,6 +18,7 @@ import { RecordWithdrawalDto } from './dto/record-withdrawal.dto';
 import { CurrentUserId } from '../auth/current-user-id.decorator';
 import { parseRequiredDateInput } from '../common/utils/date-input';
 import { TransactionListQueryDto } from './dto/transaction-list-query.dto';
+import { TransactionReportingQueryDto } from './dto/transaction-reporting-query.dto';
 
 @ApiTags('transactions')
 @Controller('api/transactions')
@@ -47,6 +48,12 @@ export class TransactionsController {
   @ApiOperation({ summary: 'Get a paginated transaction activity or account statement list' })
   findPage(@CurrentUserId() userId: number, @Query() query: TransactionListQueryDto) {
     return this.transactionsService.findPage(userId, query);
+  }
+
+  @Get('reporting')
+  @ApiOperation({ summary: 'Get account/period cash KPIs, balance and flow trends, and financial movement breakdown' })
+  getReporting(@CurrentUserId() userId: number, @Query() query: TransactionReportingQueryDto) {
+    return this.transactionsService.getReporting(userId, query);
   }
 
   @Get('date-range')

@@ -17,6 +17,7 @@ This folder is the single home for the technical understanding of My Financial.
 | [Data model and schema](./DATA_MODEL_AND_SCHEMA.md) | Persistence source of truth, relationships, schema rules, and synchronization |
 | [Investment API contract changes](./ARCHITECTURE.md#investment-api-contract-changes) | Changed response fields, nullability and cash/benefit validation contracts |
 | [Transaction collection contract](./ARCHITECTURE.md#transaction-collection-contract) | Paginated collection, defaults, filters and complete-history consumers |
+| [Transaction reporting contract](./ARCHITECTURE.md#transaction-reporting-contract) | Independent cash reporting, shared calculation engine, grid integration and eight-container client layout with reporting API wiring |
 | [Data visualization standards](./DATA_VISUALIZATION_STANDARDS.md) | Proposed chart selection, financial integrity, accessibility, and visualization acceptance requirements |
 | [Financial visualization skill](../.github/skills/financial-visualization/SKILL.md) | Copilot workflow for implementing and reviewing financial visualizations |
 | [Technical diagrams](./reference/diagrams/README.md) | System, domain, and financial data-flow diagrams |

@@ -4,12 +4,28 @@ import { mdiOpenInNew } from "@mdi/js";
 import Button from "../../../components/common/AppButton";
 import { SectionCard, StatusChip } from "../../../components/common";
 import AppDrawer from "../../../components/drawers/AppDrawer";
-import type { TransactionRecord } from "../transaction.types";
+import type {
+  TransactionFinancialClassification,
+  TransactionListRow,
+  TransactionRecord,
+} from "../transaction.types";
+
+const CLASSIFICATION_LABELS: Record<TransactionFinancialClassification, string> = {
+  ORDINARY_INCOME: "Ordinary income",
+  EXPENSE: "Expense",
+  INVESTMENT_FUNDING: "Investment funding",
+  INVESTMENT_RECEIPT: "Investment receipt",
+  INSURANCE_PREMIUM: "Insurance premium",
+  INSURANCE_BENEFIT: "Insurance benefit",
+  INTERNAL_TRANSFER: "Internal transfer",
+  NON_CASH: "Non-cash",
+  UNVERIFIED: "Unverified",
+};
 
 interface TransactionViewDrawerProps {
   open: boolean;
   onClose: () => void;
-  transaction: TransactionRecord | null;
+  transaction: TransactionListRow | null;
   goalName: string;
   accountNameById?: Record<number, string>;
   onDelete?: (transaction: TransactionRecord) => void;
@@ -132,7 +148,17 @@ export function TransactionViewDrawer({
               ) : null}
             </Alert>
           ) : null}
-          <SectionCard height="auto">
+          {transaction.financialUnavailableReason ? (
+            <Alert severity="warning" sx={{ overflowWrap: "anywhere" }}>
+              <AlertTitle>Financial data limitation</AlertTitle>
+              {transaction.financialUnavailableReason}
+            </Alert>
+          ) : null}
+          <SectionCard
+            height="auto"
+            title="Transaction summary"
+            info="Recorded transaction details and the server-resolved financial classification used for cash reporting."
+          >
             <Box
               sx={{
                 borderRadius: 1.5,
@@ -200,6 +226,14 @@ export function TransactionViewDrawer({
                   </Typography>
                   <Typography variant="body1" sx={{ mt: 0.5, fontWeight: 600 }}>
                     {transaction.category || "Uncategorized"}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    Financial classification
+                  </Typography>
+                  <Typography variant="body1" sx={{ mt: 0.5, fontWeight: 600, overflowWrap: "anywhere" }}>
+                    {CLASSIFICATION_LABELS[transaction.financialClassification]}
                   </Typography>
                 </Box>
                 <Box>

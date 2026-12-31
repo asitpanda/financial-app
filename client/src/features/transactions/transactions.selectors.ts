@@ -1,7 +1,19 @@
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
-import type { TransactionListRow, TransactionRecord } from "./transaction.types";
+import type {
+  TransactionAccountBalanceAfter,
+  TransactionFinancialClassification,
+  TransactionListRow,
+  TransactionRecord,
+} from "./transaction.types";
 import { formatDate as formatPreferenceDate } from "../../utils/date";
+
+export const getTransactionReportingDate = (value: string, timeZone: string): string => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
 
 interface TransactionFilterInput {
   dateRange: [Dayjs | null, Dayjs | null];
@@ -38,6 +50,9 @@ interface TransactionTableRow {
   debitAmount: number | null;
   creditAmount: number | null;
   balanceAfter: number | null;
+  accountBalancesAfter: TransactionAccountBalanceAfter[];
+  financialClassification: TransactionFinancialClassification | null;
+  financialUnavailableReason: string | null;
 }
 
 export const getSortedTransactions = (transactions: TransactionRecord[]) => {
@@ -145,12 +160,12 @@ export const getTransactionRows = (
       tx,
       date: txDate,
       dateLabel: formatDate(tx.date || tx.createdAt || txDate),
-      category: tx.category || tx.categoryLabelSnapshot || "Uncategorized",
+      category: tx.category || tx.categoryLabelSnapshot || tx.categoryName || "Uncategorized",
       source:
         accountNameById[Number(tx.sourceAccountId)] ||
         (tx.source && tx.source !== String(tx.sourceAccountId)
           ? tx.source
-          : "Unknown source"),
+          : tx.sourceAccountId != null ? "Unknown source" : "No source"),
       destination:
         accountNameById[Number(tx.destinationAccountId)] ||
         (tx.destinationAccountId != null ? "Unknown destination" : "No destination"),
@@ -162,6 +177,9 @@ export const getTransactionRows = (
       debitAmount: "debitAmount" in tx ? tx.debitAmount : null,
       creditAmount: "creditAmount" in tx ? tx.creditAmount : null,
       balanceAfter: "balanceAfter" in tx ? tx.balanceAfter : null,
+      accountBalancesAfter: "accountBalancesAfter" in tx ? tx.accountBalancesAfter : [],
+      financialClassification: "financialClassification" in tx ? tx.financialClassification : null,
+      financialUnavailableReason: "financialUnavailableReason" in tx ? tx.financialUnavailableReason : null,
     };
   });
 };

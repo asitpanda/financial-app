@@ -9,6 +9,7 @@ import { useDrawerStore } from "../../store/drawerStore";
 import { useHeaderActionStore } from "../../store/headerActionStore";
 import { useNotificationStore } from "../../store/notificationStore";
 import { renderWithProviders, userEvent } from "../../test/test-utils";
+import { formatCurrency } from "../../utils/currency";
 import type { TransactionRecord } from "./transaction.types";
 import Transactions from "./Transactions";
 import { useTransactionPageData } from "./useTransactions";
@@ -93,6 +94,8 @@ vi.mock("../../components/common", async (importOriginal) => {
     ...actual,
     DataTable: (props: any) => (
       <div data-testid="transactions-table">
+        {props.loading ? <div>Loading...</div> : null}
+        {!props.loading && props.rows.length === 0 ? <props.slots.noRowsOverlay /> : null}
         {props.rows.map((row: any) => (
           <div key={row.id}>
             <span>{row.category}</span>
@@ -130,21 +133,13 @@ const createPageData = (overrides: Partial<PageData> = {}): PageData => ({
     totalPages: 0,
     hasNextPage: false,
   },
-  summary: {
-    totalIncome: 0,
-    totalExpense: 0,
-    net: 0,
-    transactionCount: 0,
-    openingBalance: null,
-    moneyIn: null,
-    moneyOut: null,
-    closingBalance: null,
-    multiCurrency: false,
-  },
   categories: [],
   goals: [],
   accounts: [],
   loading: false,
+  fetching: false,
+  referenceLoading: false,
+  referenceError: null,
   error: null,
   reload: vi.fn().mockResolvedValue(undefined),
   ...overrides,
@@ -165,7 +160,7 @@ const renderTransactions = (
 
 const getLatestListQuery = () => {
   const calls = vi.mocked(useTransactionPageData).mock.calls;
-  return calls[calls.length - 1]?.[2];
+  return calls[calls.length - 1]?.[0];
 };
 
 const createPopulatedPageData = (
@@ -185,6 +180,9 @@ const createPopulatedPageData = (
     debitAmount: 35,
     creditAmount: null,
     balanceAfter: 965,
+    accountBalancesAfter: [{ accountId: 7, accountName: "Checking", currency: "USD", balance: 965 }],
+    financialClassification: "EXPENSE",
+    financialUnavailableReason: null,
   }],
   pagination: {
     page: 1,
@@ -218,7 +216,7 @@ describe("Transactions", () => {
     );
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Transaction" }));
+    await user.click(await screen.findByRole("button", { name: "Add Transaction" }));
 
     expect(await screen.findByText("Please add a category before adding a transaction.")).toBeInTheDocument();
     expect(useDrawerStore.getState().open).toBe(false);
@@ -240,7 +238,7 @@ describe("Transactions", () => {
     );
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Transaction" }));
+    await user.click(await screen.findByRole("button", { name: "Add Transaction" }));
 
     expect(await screen.findByText("Please add a financial account before adding a transaction.")).toBeInTheDocument();
     expect(useDrawerStore.getState().open).toBe(false);
@@ -263,7 +261,7 @@ describe("Transactions", () => {
     );
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: "Transaction" }));
+    await user.click(await screen.findByRole("button", { name: "Add Transaction" }));
 
     expect(await screen.findByText("Transaction form opened")).toBeInTheDocument();
     expect(useDrawerStore.getState()).toMatchObject({
@@ -323,6 +321,8 @@ describe("Transactions", () => {
     ["lastMonth", "Last Month"],
     ["thisMonth", "This Month"],
     ["thisYear", "This Year"],
+    ["currentFinancialYear", "Current Financial Year"],
+    ["previousFinancialYear", "Previous Financial Year"],
     ["custom", "Custom Range"],
   ] as const)("applies the %s date-range shortcut", async (shortcut, label) => {
     const user = userEvent.setup();
@@ -331,31 +331,26 @@ describe("Transactions", () => {
     if (shortcut === "all") {
       await user.click(screen.getAllByRole("combobox")[1]);
       await user.click(screen.getByRole("option", { name: "Last 7 Days" }));
-      await waitFor(() => expect(getLatestListQuery()?.fromDate).toBeTruthy());
+      await waitFor(() => expect(getLatestListQuery()?.period).toBe("last7"));
     }
 
     await user.click(screen.getAllByRole("combobox")[1]);
     await user.click(screen.getByRole("option", { name: label }));
 
-    if (shortcut === "all" || shortcut === "custom") {
-      await waitFor(() => {
-        expect(getLatestListQuery()?.fromDate).toBeUndefined();
-        expect(getLatestListQuery()?.toDate).toBeUndefined();
-      });
-    } else {
-      await waitFor(() => {
-        expect(getLatestListQuery()?.fromDate).toBeTruthy();
-        expect(getLatestListQuery()?.toDate).toBeTruthy();
-      });
-    }
+    await waitFor(() => expect(getLatestListQuery()?.period).toBe(shortcut));
+    expect(getLatestListQuery()?.fromDate).toBeUndefined();
+    expect(getLatestListQuery()?.toDate).toBeUndefined();
 
     if (shortcut === "custom") {
       expect(screen.getByText("From")).toBeInTheDocument();
       expect(screen.getByText("To")).toBeInTheDocument();
+      expect(vi.mocked(useTransactionPageData)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ period: "custom" }), false,
+      );
     }
   });
 
-  it("applies account, category, type, period, and search filters and resets them", async () => {
+  it("resets grid filters without changing the selected account or reporting period", async () => {
     const user = userEvent.setup();
     renderTransactions(createPopulatedPageData({
       transactions: [],
@@ -382,14 +377,15 @@ describe("Transactions", () => {
         type: "EXPENSE",
         search: "coffee",
       });
-      expect(getLatestListQuery()?.fromDate).toBeTruthy();
+      expect(getLatestListQuery()?.period).toBe("last30");
     });
 
-    await user.click(screen.getByRole("button", { name: "Reset Filters" }));
+    await user.click(screen.getByRole("button", { name: "Reset Grid Filters" }));
 
     await waitFor(() => {
       expect(getLatestListQuery()).toMatchObject({ page: 1 });
-      expect(getLatestListQuery()?.accountId).toBeUndefined();
+      expect(getLatestListQuery()?.accountId).toBe(7);
+      expect(getLatestListQuery()?.period).toBe("last30");
       expect(getLatestListQuery()?.categoryId).toBeUndefined();
       expect(getLatestListQuery()?.type).toBeUndefined();
       expect(getLatestListQuery()?.search).toBeUndefined();
@@ -399,7 +395,7 @@ describe("Transactions", () => {
     expect(screen.getByPlaceholderText("Search description or notes")).toHaveValue("");
   });
 
-  it("restores the dashboard fiscal period when filters are reset", async () => {
+  it("preserves the dashboard fiscal period when grid filters are reset", async () => {
     const user = userEvent.setup();
     renderTransactions(createPopulatedPageData(), {
       prefillFilter: { mode: "monthly", fiscalYearStart: 2025, month: 0 },
@@ -407,7 +403,7 @@ describe("Transactions", () => {
 
     await user.click(screen.getAllByRole("combobox")[3]);
     await user.click(screen.getByRole("option", { name: "Expense" }));
-    await user.click(screen.getByRole("button", { name: "Reset Filters" }));
+    await user.click(screen.getByRole("button", { name: "Reset Grid Filters" }));
 
     await waitFor(() => {
       expect(dayjs(getLatestListQuery()?.fromDate).format("YYYY-MM-DD")).toBe("2026-01-01");
@@ -419,9 +415,9 @@ describe("Transactions", () => {
     const user = userEvent.setup();
     renderTransactions(createPopulatedPageData(), { prefetchedTransactions: [], prefillFilter: null });
 
-    expect(useTransactionPageData).toHaveBeenLastCalledWith(false, [], expect.objectContaining({
+    expect(useTransactionPageData).toHaveBeenLastCalledWith(expect.objectContaining({
       page: 1, limit: 25, sortBy: "date", sortDirection: "desc",
-    }));
+    }), true);
 
     await user.click(screen.getByRole("button", { name: "Next transaction page" }));
     await waitFor(() => expect(getLatestListQuery()?.page).toBe(2));
@@ -440,11 +436,12 @@ describe("Transactions", () => {
   it("disables transaction creation and shows loading while page data is pending", () => {
     renderTransactions(createPageData({
       loading: true,
+      referenceLoading: true,
       pagination: { page: 1, limit: 25, total: 1, totalPages: 1, hasNextPage: false },
     }));
 
     expect(screen.getByText("Loading...")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Transaction" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add Transaction" })).toBeDisabled();
   });
 
   it("shows a page-level error when transaction data cannot be loaded", () => {
@@ -453,41 +450,49 @@ describe("Transactions", () => {
     expect(screen.getByText("Failed to load transactions")).toBeInTheDocument();
   });
 
-  it("renders mixed-currency guidance and switches to account statement details", async () => {
-    const user = userEvent.setup();
+  it("displays both server-resolved transfer balances in their own currencies, preserving zero and unknown values", () => {
+    const baseTransaction = createPopulatedPageData().transactions[0];
     const pageData = createPopulatedPageData({
-      summary: {
-        totalIncome: null,
-        totalExpense: null,
-        net: null,
-        transactionCount: 1,
-        openingBalance: 900,
-        moneyIn: 100,
-        moneyOut: 35,
-        closingBalance: 965,
-        multiCurrency: true,
-      },
+      transactions: [{
+        ...baseTransaction,
+        type: "TRANSFER",
+        financialClassification: "INTERNAL_TRANSFER",
+        debitAmount: 0,
+        creditAmount: 0,
+        balanceAfter: null,
+        accountBalancesAfter: [
+          { accountId: 7, accountName: "Checking", currency: "USD", balance: 900 },
+          { accountId: 8, accountName: "Savings", currency: "INR", balance: 0 },
+        ],
+      }, {
+        ...baseTransaction,
+        id: "unknown-balance",
+        notes: "Partial historical record",
+        balanceAfter: null,
+        accountBalancesAfter: [{ accountId: 7, accountName: "Checking", currency: "USD", balance: null }],
+        financialUnavailableReason: "Historical balance is unavailable",
+      }],
     });
     renderTransactions(pageData);
 
-    expect(screen.getAllByText("Select an account for a single-currency total")).toHaveLength(2);
-    await user.click(screen.getAllByRole("combobox")[0]);
-    await user.click(screen.getByRole("option", { name: "Checking" }));
-
-    expect(screen.getByText("Opening Balance")).toBeInTheDocument();
-    expect(screen.getByText("Weekly shopping")).toBeInTheDocument();
-    expect(getLatestListQuery()?.accountId).toBe(7);
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(screen.getByText("Savings")).toBeInTheDocument();
+    expect(screen.getByText(formatCurrency(900, "USD"))).toBeInTheDocument();
+    expect(screen.getByText(formatCurrency(0, "INR"))).toBeInTheDocument();
+    expect(screen.getByText("Unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Opening Balance")).not.toBeInTheDocument();
   });
 
   it("renders distinct status and amount treatments for income, transfer, and investment rows", () => {
     const baseTransaction = createPopulatedPageData().transactions[0];
     renderTransactions(createPopulatedPageData({
       transactions: [
-        { ...baseTransaction, id: "income-1", type: "INCOME", amount: 100, creditAmount: 100 },
+        { ...baseTransaction, id: "income-1", type: "INCOME", financialClassification: "ORDINARY_INCOME", amount: 100, creditAmount: 100 },
         {
           ...baseTransaction,
           id: "transfer-1",
           type: "TRANSFER",
+          financialClassification: "INTERNAL_TRANSFER",
           amount: 20,
           sourceAccountId: null,
           destinationAccountId: 7,
@@ -499,6 +504,7 @@ describe("Transactions", () => {
           ...baseTransaction,
           id: "investment-1",
           type: "INVESTMENT",
+          financialClassification: "INVESTMENT_FUNDING",
           amount: 40,
           sourceAccountId: null,
           destinationAccountId: 7,
@@ -510,9 +516,9 @@ describe("Transactions", () => {
       ],
     }));
 
-    expect(screen.getByText("INCOME")).toBeInTheDocument();
-    expect(screen.getByText("TRANSFER")).toBeInTheDocument();
-    expect(screen.getByText("INVESTMENT")).toBeInTheDocument();
+    expect(screen.getByText("Ordinary income")).toBeInTheDocument();
+    expect(screen.getByText("Internal transfer")).toBeInTheDocument();
+    expect(screen.getByText("Investment funding")).toBeInTheDocument();
   });
 
   it("opens a selected transaction in the view drawer", async () => {

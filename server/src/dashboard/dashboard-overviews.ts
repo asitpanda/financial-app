@@ -1,9 +1,10 @@
 import type { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 import type { GoalRecord } from '../goals/goal.types';
+import { sumCashAmounts } from '../transactions/financial-movement';
 
 export function getAccountOverview(accounts: Awaited<ReturnType<FinancialAccountsService['findAll']>>) {
   const rows = accounts.filter((account) => account.isActive !== false).map((account) => {
-    const value = account.currentBalance ?? account.openingBalance;
+    const value = account.currentBalance === undefined ? account.openingBalance : account.currentBalance;
     return { id: account.id, name: account.displayName || account.institutionName || account.name || 'Account',
       currency: account.currency || null, balance: value != null && Number.isFinite(Number(value)) ? Number(value) : null };
   });
@@ -12,7 +13,7 @@ export function getAccountOverview(accounts: Awaited<ReturnType<FinancialAccount
   for (const row of rows) {
     if (!row.currency) continue;
     if (row.balance == null || row.balance < 0) unavailable.add(row.currency);
-    else totals.set(row.currency, (totals.get(row.currency) ?? 0) + row.balance);
+    else totals.set(row.currency, sumCashAmounts([totals.get(row.currency) ?? 0, row.balance])!);
   }
   return { rows: rows.map((row) => ({ ...row,
     percentage: row.balance != null && row.currency && !unavailable.has(row.currency) && (totals.get(row.currency) ?? 0) > 0

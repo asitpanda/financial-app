@@ -10,12 +10,17 @@ import {
 } from 'class-validator';
 import { TransactionType } from '@prisma/client';
 import { ListQueryDto } from '../../common/listing/list-query.dto';
-import type { TransactionListQuery } from '../transaction.types';
+import type { TransactionListQuery, TransactionPeriod } from '../transaction.types';
+import { TRANSACTION_PERIODS } from './transaction-reporting-query.dto';
 
 export class TransactionListQueryDto
   extends ListQueryDto
   implements TransactionListQuery
 {
+  @IsOptional()
+  @IsIn(TRANSACTION_PERIODS)
+  period?: TransactionPeriod;
+
   @IsOptional()
   @IsString()
   @MaxLength(120)
@@ -41,11 +46,11 @@ export class TransactionListQueryDto
   categoryId?: number;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   fromDate?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   toDate?: string;
 
   @IsOptional()

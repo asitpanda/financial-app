@@ -1,9 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FinancialAccountMockRepository } from './financial-account.mock.repository';
 import { mockTransactionsStore } from '../../mockdata';
+import { mockInvestmentEventsStore, mockInvestmentsStore } from '../../mockdata/financial-state';
 
 describe('FinancialAccountMockRepository', () => {
   describe('findHistoryTransactions', () => {
+    it('retains linked non-cash evidence and preserves missing dates instead of manufacturing epoch history', async () => {
+      const saved = [Array.from(mockTransactionsStore), Array.from(mockInvestmentsStore), Array.from(mockInvestmentEventsStore)] as const;
+      try {
+        mockTransactionsStore.push({
+          ...mockTransactionsStore[0], id: 990012, userId: 9300, type: 'INVESTMENT',
+          sourceAccountId: 9900, destinationAccountId: null, date: null,
+        });
+        mockInvestmentsStore.push({ ...mockInvestmentsStore[0], id: 990010, userId: 9300 });
+        mockInvestmentEventsStore.push({
+          ...mockInvestmentEventsStore[0], id: 990011, investmentId: 990010,
+          linkedTransactionId: 990012, eventType: 'OPENING_BALANCE',
+        });
+        const [record] = await new FinancialAccountMockRepository().findHistoryTransactions(9300, [9900]);
+        expect(record).toMatchObject({ date: null, investmentEventType: 'OPENING_BALANCE' });
+      } finally {
+        mockTransactionsStore.splice(0, mockTransactionsStore.length, ...saved[0]);
+        mockInvestmentsStore.splice(0, mockInvestmentsStore.length, ...saved[1]);
+        mockInvestmentEventsStore.splice(0, mockInvestmentEventsStore.length, ...saved[2]);
+      }
+    });
+
     it('filters activity by owner and account and preserves chronological records', async () => {
       const ids = [990001, 990002, 990003];
       mockTransactionsStore.push(

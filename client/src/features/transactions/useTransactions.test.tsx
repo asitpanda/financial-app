@@ -8,7 +8,6 @@ import * as goalsApi from "../goals/goals.api";
 import * as financialAccountsApi from "../accounts/financialAccounts.api";
 import { useNotificationStore } from "../../store/notificationStore";
 import * as transactionService from "./transactions.service";
-import type { TransactionRecord } from "./transaction.types";
 import {
   useCreateTransaction,
   useRemoveTransaction,
@@ -167,23 +166,15 @@ describe("useTransactions", () => {
   });
 
   describe("useTransactionPageData", () => {
-    it("normalizes prefetched rows and loads reference data without fetching the page again", async () => {
-      const prefetchedTransaction: TransactionRecord = {
-        id: "transaction-1",
-        type: "EXPENSE",
-        amount: 25,
-        categoryLabelSnapshot: "Groceries",
-        sourceAccountId: 7,
-        date: "2026-01-15",
-        userId: "user-1",
-        createdAt: "2026-01-15T00:00:00.000Z",
-        updatedAt: "2026-01-15T00:00:00.000Z",
-      };
+    it("loads reference data but does not request or reload an incomplete custom period", async () => {
       const pageQuery = { page: 2, limit: 10, type: "EXPENSE" as const };
       const categories = [{ id: "food", name: "Food", type: "expense" }];
       const goals = [{ id: "goal-1", name: "Trip" }];
       const accounts = [{ id: 7, name: "Checking", currency: "USD" }];
-      const getPage = vi.spyOn(transactionApi, "getPage");
+      const getPage = vi.spyOn(transactionApi, "getPage").mockResolvedValue({
+        data: [],
+        pagination: { page: 2, limit: 10, total: 0, totalPages: 0, hasNextPage: false },
+      });
       vi.spyOn(categoriesApi, "getCategories")
         .mockResolvedValue(categories as never);
       vi.spyOn(goalsApi, "getGoals")
@@ -193,26 +184,23 @@ describe("useTransactions", () => {
       const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false, staleTime: Infinity } },
       });
-      const { result } = renderHook(
-        () => useTransactionPageData(true, [prefetchedTransaction], pageQuery),
-        { wrapper: createWrapper(queryClient) },
+      const { result, rerender } = renderHook(
+        ({ enabled }) => useTransactionPageData(pageQuery, enabled),
+        { initialProps: { enabled: false }, wrapper: createWrapper(queryClient) },
       );
 
       await waitFor(() => expect(result.current.accounts).toEqual(accounts));
 
-      expect(result.current.transactions).toEqual([
-        expect.objectContaining({ category: "Groceries", source: "7" }),
-      ]);
-      expect(result.current.pagination).toMatchObject({
-        page: 2,
-        limit: 10,
-        total: 1,
-        totalPages: 1,
-        hasNextPage: false,
+      await act(async () => {
+        await result.current.reload();
       });
+      expect(result.current.transactions).toEqual([]);
+      expect(result.current.pagination).toBeUndefined();
       expect(result.current.categories).toEqual(categories);
       expect(result.current.goals).toEqual(goals);
       expect(getPage).not.toHaveBeenCalled();
+      rerender({ enabled: true });
+      await waitFor(() => expect(getPage).toHaveBeenCalledExactlyOnceWith(pageQuery));
     });
 
     it("loads the requested page and reloads it with reference data", async () => {
@@ -220,17 +208,6 @@ describe("useTransactions", () => {
       const pageResponse = {
         data: [{ id: "transaction-1" }],
         pagination: { page: 3, limit: 50, total: 1, totalPages: 1, hasNextPage: false },
-        summary: {
-          totalIncome: 0,
-          totalExpense: 15,
-          net: -15,
-          transactionCount: 1,
-          openingBalance: null,
-          moneyIn: null,
-          moneyOut: null,
-          closingBalance: null,
-          multiCurrency: false,
-        },
       };
       const getPage = vi.spyOn(transactionApi, "getPage").mockResolvedValue(pageResponse as never);
       const loadCategories = vi.spyOn(categoriesApi, "getCategories")
@@ -240,7 +217,7 @@ describe("useTransactions", () => {
       const loadAccounts = vi.spyOn(financialAccountsApi, "getFinancialAccounts")
         .mockResolvedValue([]);
       const { result } = renderHook(
-        () => useTransactionPageData(false, [], pageQuery),
+        () => useTransactionPageData(pageQuery),
         { wrapper: createWrapper() },
       );
 
@@ -255,11 +232,11 @@ describe("useTransactions", () => {
       expect(loadCategories).toHaveBeenCalledTimes(2);
       expect(loadGoals).toHaveBeenCalledTimes(2);
       expect(loadAccounts).toHaveBeenCalledTimes(2);
-      expect(result.current.summary).toEqual(pageResponse.summary);
+      expect(result.current.pagination).toEqual(pageResponse.pagination);
     });
 
     it("returns empty reference lists when an API response is not an array", async () => {
-      vi.spyOn(transactionApi, "getPage").mockResolvedValue({ data: [], pagination: {}, summary: {} } as never);
+      vi.spyOn(transactionApi, "getPage").mockResolvedValue({ data: [], pagination: {} } as never);
       vi.spyOn(categoriesApi, "getCategories")
         .mockResolvedValue(null as never);
       vi.spyOn(goalsApi, "getGoals")
@@ -267,7 +244,7 @@ describe("useTransactions", () => {
       vi.spyOn(financialAccountsApi, "getFinancialAccounts")
         .mockResolvedValue(null as never);
       const { result } = renderHook(
-        () => useTransactionPageData(false),
+        () => useTransactionPageData(),
         { wrapper: createWrapper() },
       );
 
@@ -288,9 +265,9 @@ describe("useTransactions", () => {
         vi.spyOn(financialAccountsApi, "getFinancialAccounts")
           .mockResolvedValue([]);
         vi.spyOn(transactionApi, "getPage")
-          .mockImplementation(() => failedQuery === "transaction list" ? Promise.reject(offlineError) : Promise.resolve({ data: [], pagination: {}, summary: {} } as never));
+          .mockImplementation(() => failedQuery === "transaction list" ? Promise.reject(offlineError) : Promise.resolve({ data: [], pagination: {} } as never));
         const { result } = renderHook(
-          () => useTransactionPageData(false),
+          () => useTransactionPageData(),
           { wrapper: createWrapper() },
         );
 

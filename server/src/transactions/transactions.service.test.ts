@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { InvestmentEventType } from '@prisma/client';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../database/prisma.service';
 import { FinancialAccountsService } from '../financial-accounts/financial-accounts.service';
 import { InvestmentContributionPlansService } from '../investment-contribution-plans/investment-contribution-plans.service';
@@ -148,6 +148,12 @@ describe('TransactionsService', () => {
   });
 
   describe('findPage', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-29T12:00:00Z'));
+    });
+    afterEach(() => vi.useRealTimers());
+
     it('rejects an inverted date range before querying repositories', async () => {
       await expect(service.findPage(42, {
         page: 1,
@@ -161,16 +167,16 @@ describe('TransactionsService', () => {
     });
 
     it('rejects an account filter when the account does not belong to the user', async () => {
-      financialAccountsService.findOne.mockResolvedValue(null);
+      financialAccountsService.findAll.mockResolvedValue([]);
 
       await expect(service.findPage(42, { page: 1, limit: 10, accountId: 9 })).rejects.toThrow(
         'The selected account does not exist.',
       );
-      expect(financialAccountsService.findOne).toHaveBeenCalledWith(9, 42);
+      expect(financialAccountsService.findAll).toHaveBeenCalledWith(42);
       expect(repository.findPage).not.toHaveBeenCalled();
     });
 
-    it('calculates account ledger balances and period totals across inclusive date boundaries', async () => {
+    it('resolves full-ledger account balances without calculating reporting summaries', async () => {
       const beforePeriod = {
         id: 1, type: 'INCOME', amount: 40, sourceAccountId: null, destinationAccountId: 9,
         date: new Date('2026-10-01T23:59:59.999Z'),
@@ -180,16 +186,19 @@ describe('TransactionsService', () => {
         date: new Date('2026-10-02T00:00:00.000Z'),
       };
       const transfer = {
-        id: 3, type: 'TRANSFER', amount: 20, sourceAccountId: null, destinationAccountId: 9,
+        id: 3, type: 'TRANSFER', amount: 20, sourceAccountId: 8, destinationAccountId: 9,
         date: new Date('2026-10-03T23:59:59.999Z'),
       };
       const afterPeriod = {
         id: 4, type: 'EXPENSE', amount: 100, sourceAccountId: 9, destinationAccountId: null,
         date: new Date('2026-10-04T00:00:00.000Z'),
       };
-      financialAccountsService.findOne.mockResolvedValue({ id: 9, openingBalance: 100 });
+      financialAccountsService.findAll.mockResolvedValue([
+        { id: 9, openingBalance: 100, currency: 'INR', createdAt: new Date('2026-01-01') },
+        { id: 8, openingBalance: 100, currency: 'INR', createdAt: new Date('2026-01-01') },
+      ]);
       repository.findPage.mockResolvedValue({ items: [expense, transfer], total: 2 });
-      repository.findAllForAccount.mockResolvedValue([beforePeriod, expense, transfer, afterPeriod]);
+      repository.findAll.mockResolvedValue([afterPeriod, transfer, expense, beforePeriod]);
 
       await expect(service.findPage(42, {
         page: 1,
@@ -202,68 +211,78 @@ describe('TransactionsService', () => {
           { id: 2, debitAmount: 25, creditAmount: 0, balanceAfter: 115 },
           { id: 3, debitAmount: 0, creditAmount: 20, balanceAfter: 135 },
         ],
-        summary: {
-          totalIncome: null,
-          totalExpense: null,
-          net: null,
-          transactionCount: 2,
-          openingBalance: 140,
-          moneyIn: 20,
-          moneyOut: 25,
-          closingBalance: 135,
-          multiCurrency: false,
-        },
       });
-      expect(repository.findAllForAccount).toHaveBeenCalledWith(42, 9);
+      expect(repository.findAll).toHaveBeenCalledWith(42);
       expect(repository.getPeriodTypeTotals).not.toHaveBeenCalled();
     });
 
-    it('returns period income and expense summaries when no account is selected', async () => {
-      const record = { id: 5, type: 'EXPENSE', amount: 40 };
+    it('returns consolidated financial columns and standard pagination without a summary or reporting call', async () => {
+      const record = { id: 5, type: 'EXPENSE', amount: 40, sourceAccountId: 9, destinationAccountId: null, date: new Date('2026-10-10') };
       repository.findPage.mockResolvedValue({ items: [record], total: 3 });
-      repository.getPeriodTypeTotals.mockResolvedValue([
-        { type: 'INCOME', amount: 300, count: 2 },
-        { type: 'EXPENSE', amount: 120, count: 3 },
+      repository.findAll.mockResolvedValue([record]);
+      financialAccountsService.findAll.mockResolvedValue([
+        { id: 9, openingBalance: 100, currency: 'INR', createdAt: new Date('2026-01-01') },
       ]);
-      financialAccountsService.findAll.mockResolvedValue([{ currency: 'USD' }]);
-
-      await expect(service.findPage(42, { page: 2, limit: 1, fromDate: '2026-10-01', toDate: '2026-10-31' }))
-        .resolves.toMatchObject({
-          data: [{ id: 5, debitAmount: null, creditAmount: null, balanceAfter: null }],
-          summary: {
-            totalIncome: 300,
-            totalExpense: 120,
-            net: 180,
-            transactionCount: 5,
-            openingBalance: null,
-            moneyIn: null,
-            moneyOut: null,
-            closingBalance: null,
-            multiCurrency: false,
-          },
-        });
-      expect(repository.getPeriodTypeTotals).toHaveBeenCalledWith(42, '2026-10-01', '2026-10-31');
+      const reporting = vi.spyOn(service, 'getReporting');
+      const response = await service.findPage(42, { page: 2, limit: 1, fromDate: '2026-10-01', toDate: '2026-10-31',
+        search: 'rent', categoryId: 4, type: 'EXPENSE', sortBy: 'amount', sortDirection: 'asc' });
+      expect(response).toMatchObject({
+        data: [{ id: 5, debitAmount: 40, creditAmount: 0, balanceAfter: 60 }],
+        pagination: { page: 2, limit: 1, total: 3, totalPages: 3, hasNextPage: true },
+      });
+      expect(response).not.toHaveProperty('summary');
+      expect(reporting).not.toHaveBeenCalled();
+      expect(repository.getPeriodTypeTotals).not.toHaveBeenCalled();
+      expect(repository.findPage).toHaveBeenCalledWith(42, expect.objectContaining({
+        page: 2, limit: 1, search: 'rent', categoryId: 4, type: 'EXPENSE', sortBy: 'amount', sortDirection: 'asc',
+        fromDate: '2026-09-30T18:30:00.000Z', toDate: '2026-10-31T18:29:59.999Z',
+      }));
       expect(financialAccountsService.findAll).toHaveBeenCalledWith(42);
     });
 
-    it('suppresses cross-currency totals while retaining transaction counts', async () => {
+    it('returns an empty page without reporting aggregation and propagates ledger read failures', async () => {
       repository.findPage.mockResolvedValue({ items: [], total: 0 });
-      repository.getPeriodTypeTotals.mockResolvedValue([
-        { type: 'INCOME', amount: 300, count: 2 },
-        { type: 'EXPENSE', amount: 120, count: 3 },
-      ]);
-      financialAccountsService.findAll.mockResolvedValue([{ currency: 'USD' }, { currency: 'EUR' }]);
-
+      repository.findAll.mockResolvedValue([]);
       await expect(service.findPage(42, { page: 1, limit: 10 })).resolves.toMatchObject({
-        data: [],
-        summary: {
-          totalIncome: null,
-          totalExpense: null,
-          net: null,
-          transactionCount: 5,
-          multiCurrency: true,
-        },
+        data: [], pagination: { total: 0 },
       });
+      repository.findAll.mockRejectedValue(new Error('Ledger unavailable'));
+      await expect(service.findPage(42, { page: 1, limit: 10 })).rejects.toThrow('Ledger unavailable');
+    });
+
+    it('resolves financial-year scope identically to reporting without forwarding shortcuts to persistence', async () => {
+      repository.findPage.mockResolvedValue({ items: [], total: 0 });
+      repository.findAll.mockResolvedValue([]);
+      await service.findPage(42, { page: 1, limit: 25, period: 'previousFinancialYear' });
+      expect(repository.findPage).toHaveBeenCalledWith(42, {
+        page: 1, limit: 25, fromDate: '2025-03-31T18:30:00.000Z', toDate: '2026-03-31T18:29:59.999Z',
+      });
+    });
+  });
+
+  describe('getReporting', () => {
+    it('loads owned full-ledger facts without using grid filters or page totals', async () => {
+      financialAccountsService.findAll.mockResolvedValue([
+        { id: 9, openingBalance: 100, currency: 'INR', createdAt: new Date('2026-01-01') },
+      ]);
+      repository.findAll.mockResolvedValue([
+        { id: 1, type: 'INCOME', amount: 25, destinationAccountId: 9, date: new Date('2026-12-10') },
+      ]);
+      const result = await service.getReporting(42, { accountId: 9, period: 'thisMonth' }, new Date('2026-12-29'));
+      expect(result.kpis).toEqual({ openingBalance: 100, moneyIn: 25, moneyOut: 0, closingBalance: 125 });
+      expect(repository.findPage).not.toHaveBeenCalled();
+      expect(repository.getPeriodTypeTotals).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid period combinations and unowned accounts before reading the ledger', async () => {
+      await expect(service.getReporting(42, { period: 'custom' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.getReporting(42, { accountId: 99 })).rejects.toThrow('selected account does not exist');
+      expect(repository.findAll).not.toHaveBeenCalled();
+    });
+
+    it('propagates reporting source failures rather than returning successful zero totals', async () => {
+      repository.findAll.mockRejectedValue(new Error('Reporting unavailable'));
+      await expect(service.getReporting(42, {})).rejects.toThrow('Reporting unavailable');
     });
   });
 

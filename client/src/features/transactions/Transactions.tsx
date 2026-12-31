@@ -4,21 +4,21 @@ import {
   mdiDeleteOutline,
   mdiEyeOutline,
   mdiPencilOutline,
-  mdiSwapHorizontal,
-  mdiTrendingUp,
+  mdiViewColumnOutline,
 } from "@mdi/js";
-import { Alert, Box, IconButton, Tooltip, Typography } from "@mui/material";
-import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
-import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
+import { Alert, Box, IconButton, Skeleton, Tooltip, Typography } from "@mui/material";
+import { ColumnsPanelTrigger, Toolbar } from "@mui/x-data-grid";
 import dayjs, { type Dayjs } from "dayjs";
 import TransactionsAddEditDrawer from "./components/TransactionsAddEditDrawer";
 import TransactionCreateDrawer from './components/TransactionCreateDrawer';
+import { TransactionMovementBreakdown, TransactionTrendChart } from "./components/TransactionReportingCharts";
 import { useHeaderAction } from "../../hooks/useHeaderAction";
 import { useViewportTableHeight } from "../../hooks/useViewportTableHeight";
 import {
   useRemoveTransaction,
   useSaveTransaction,
   useTransactionPageData,
+  useTransactionReporting,
 } from "./useTransactions";
 import {
   DataTable,
@@ -31,6 +31,7 @@ import {
   SectionCard,
   StatusChip,
 } from "../../components/common";
+import AppButton from "../../components/common/AppButton";
 import { ConfirmDialog } from "../../components/dialogs";
 import { TransactionViewDrawer } from "./components/TransactionViewDrawer";
 import { useDrawerStore } from "../../store/drawerStore";
@@ -45,22 +46,37 @@ import {
 } from "../../services/navigation";
 import {
   getTransactionRows,
+  getTransactionReportingDate,
 } from "./transactions.selectors";
-import type { GridColDef, GridSortModel } from "@mui/x-data-grid/models";
+import type { GridColDef, GridColumnVisibilityModel, GridRowHeightParams, GridSortModel } from "@mui/x-data-grid/models";
 import type {
   TransactionRecord,
-  TransactionListRow,
+  TransactionListQuery,
+  TransactionPeriod,
   TransactionSavePayload,
+  TransactionScopeQuery,
 } from "./transaction.types";
 
-type DateRangeShortcut =
-  | "all"
-  | "custom"
-  | "last7"
-  | "last30"
-  | "lastMonth"
-  | "thisMonth"
-  | "thisYear";
+type DateRangeShortcut = TransactionPeriod;
+
+const TYPE_LABELS: Record<TransactionRecord["type"], string> = {
+  INCOME: "Income",
+  EXPENSE: "Expense",
+  TRANSFER: "Transfer",
+  INVESTMENT: "Investment",
+};
+
+function TransactionGridToolbar() {
+  return (
+    <Toolbar aria-label="Transaction grid tools">
+      <ColumnsPanelTrigger
+        render={<AppButton size="small" startIcon={<Icon path={mdiViewColumnOutline} size={0.8} />} />}
+      >
+        Columns
+      </ColumnsPanelTrigger>
+    </Toolbar>
+  );
+}
 
 interface TransactionDialogPayload {
   entity?: string;
@@ -84,6 +100,9 @@ type PrefillFilter = {
 };
 
 type TransactionTableRow = ReturnType<typeof getTransactionRows>[number];
+
+const getTransactionRowHeight = ({ model }: GridRowHeightParams<TransactionTableRow>) =>
+  model.accountBalancesAfter.length > 1 ? 96 : 64;
 
 const resolveFiscalMonthYear = (fiscalYearStart: number, monthIndex: number) => {
   const year = monthIndex >= 3 ? fiscalYearStart : fiscalYearStart + 1;
@@ -119,15 +138,13 @@ const getTransactionId = (tx: TransactionRecord): string =>
 
 import { useCurrencyFormatter } from "../../utils/currency";
 import { useDateFormatter } from "../../utils/date";
+import { getRuntimeErrorMessage } from "../../utils/errorMessage";
 
 export default function Transactions({
-  prefetchedTransactions = [],
   prefillFilter = null,
 }: TransactionsProps) {
   const formatCurrency = useCurrencyFormatter();
   const formatDate = useDateFormatter();
-  const hasPrefetched =
-    Array.isArray(prefetchedTransactions) && prefetchedTransactions.length > 0;
   const transactionTableRef = useRef<HTMLDivElement | null>(null);
   const [uiError, setUiError] = useState<string>("");
   const pushNotification = useNotificationStore(
@@ -150,12 +167,24 @@ export default function Transactions({
   const [typeFilter, setTypeFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [accountFilter, setAccountFilter] = useState("all");
-  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null]>([
-    null,
-    null,
-  ]);
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null]>(
+    () => getInitialDateFilter(prefillFilter).dateRange,
+  );
   const [dateRangeShortcut, setDateRangeShortcut] =
-    useState<DateRangeShortcut>("all");
+    useState<DateRangeShortcut>(() => getInitialDateFilter(prefillFilter).dateRangeShortcut);
+  const [columnVisibilityByMode, setColumnVisibilityByMode] = useState<{
+    all: GridColumnVisibilityModel;
+    account: GridColumnVisibilityModel;
+  }>({
+    all: {
+      category: false, investment: false, source: true, destination: true,
+      balanceAfter: true,
+    },
+    account: {
+      category: false, investment: false, source: false, destination: false,
+      balanceAfter: true,
+    },
+  });
   const [paginationModel, setPaginationModel] = useState({
     page: 0,
     pageSize: 25,
@@ -181,82 +210,68 @@ export default function Transactions({
 
   const handleResetFilters = useCallback(() => {
     setSearch("");
+    setDebouncedSearch("");
     setTypeFilter("all");
     setCategoryFilter("all");
-    setAccountFilter("all");
     resetPage();
-
-    const initialDateFilter = getInitialDateFilter(prefillFilter);
-    setDateRange(initialDateFilter.dateRange);
-    setDateRangeShortcut(initialDateFilter.dateRangeShortcut);
-  }, [prefillFilter, resetPage]);
+  }, [resetPage]);
 
   const applyDateRangeShortcut = (shortcut: DateRangeShortcut) => {
     resetPage();
     setDateRangeShortcut(shortcut);
 
-    if (shortcut === "all") {
-      setDateRange([null, null]);
-      return;
-    }
-
-    if (shortcut === "custom") return;
-
-    const now = dayjs();
-    if (shortcut === "last7") {
-      setDateRange([now.subtract(6, "day"), now]);
-      return;
-    }
-    if (shortcut === "last30") {
-      setDateRange([now.subtract(29, "day"), now]);
-      return;
-    }
-    if (shortcut === "lastMonth") {
-      const lastMonth = now.subtract(1, "month");
-      setDateRange([lastMonth.startOf("month"), lastMonth.endOf("month")]);
-      return;
-    }
-    if (shortcut === "thisMonth") {
-      setDateRange([now.startOf("month"), now.endOf("month")]);
-      return;
-    }
-    if (shortcut === "thisYear") {
-      setDateRange([now.startOf("year"), now.endOf("year")]);
-    }
+    if (shortcut !== "custom") setDateRange([null, null]);
   };
 
-  const listQuery = useMemo(() => ({
+  const customRangeError = dateRangeShortcut !== "custom"
+    ? ""
+    : !dateRange[0]?.isValid() || !dateRange[1]?.isValid()
+      ? "Choose valid From and To dates to load transactions."
+      : dateRange[0].isAfter(dateRange[1], "day")
+        ? "From date must be on or before To date."
+        : "";
+  const scopeQuery = useMemo<TransactionScopeQuery>(() => ({
+    accountId: accountFilter === "all" ? undefined : Number(accountFilter),
+    period: dateRangeShortcut,
+    fromDate: dateRangeShortcut === "custom" && dateRange[0]?.isValid()
+      ? dateRange[0].format("YYYY-MM-DD") : undefined,
+    toDate: dateRangeShortcut === "custom" && dateRange[1]?.isValid()
+      ? dateRange[1].format("YYYY-MM-DD") : undefined,
+  }), [accountFilter, dateRangeShortcut, dateRange]);
+  const reportingQuery = useTransactionReporting(scopeQuery, !customRangeError);
+  const report = customRangeError || reportingQuery.isError ? undefined : reportingQuery.data;
+  const reportingLoading = !customRangeError && (reportingQuery.isPending || reportingQuery.isFetching);
+  const listQuery = useMemo<TransactionListQuery>(() => ({
+    ...scopeQuery,
     page: paginationModel.page + 1,
     limit: paginationModel.pageSize,
     search: debouncedSearch.trim() || undefined,
-    accountId: accountFilter === "all" ? undefined : Number(accountFilter),
     type: typeFilter === "all" ? undefined : typeFilter as TransactionRecord["type"],
     categoryId: categoryFilter === "all" ? undefined : Number(categoryFilter),
-    fromDate: dateRange[0]?.startOf("day").toISOString(),
-    toDate: dateRange[1]?.endOf("day").toISOString(),
-    sortBy: sortModel[0]?.field as "date" | "amount" | "createdAt" | undefined,
+    sortBy: "date",
     sortDirection: sortModel[0]?.sort ?? undefined,
   }), [
     paginationModel,
     debouncedSearch,
-    accountFilter,
     typeFilter,
     categoryFilter,
-    dateRange,
+    scopeQuery,
     sortModel,
   ]);
 
   const {
     transactions,
     pagination,
-    summary: transactionSummary,
     categories,
     goals,
     accounts,
     loading,
+    fetching,
+    referenceLoading,
+    referenceError,
     error: pageDataError,
     reload,
-  } = useTransactionPageData(hasPrefetched, prefetchedTransactions, listQuery);
+  } = useTransactionPageData(listQuery, !customRangeError);
   const errorMessage =
     uiError || (pageDataError ? "Failed to load transactions" : "");
 
@@ -295,11 +310,20 @@ export default function Transactions({
   const selectedAccount = accounts.find(
     (account) => String(account.id) === accountFilter,
   );
-  const summaryCurrency = selectedAccount?.currency || accounts[0]?.currency;
-  const formatSummaryValue = (value: number | null) =>
-    value === null
-      ? "Multiple currencies"
-      : formatCurrency(value, summaryCurrency);
+  const columnMode = accountFilter === "all" ? "all" : "account";
+  const rowCountRef = useRef(0);
+  const rowCount = useMemo(() => {
+    if (pagination) rowCountRef.current = pagination.total;
+    return rowCountRef.current;
+  }, [pagination]);
+
+  useEffect(() => {
+    if (pagination && paginationModel.page > 0 && paginationModel.page >= pagination.totalPages) {
+      setPaginationModel((previous) => ({
+        ...previous, page: Math.max(0, pagination.totalPages - 1),
+      }));
+    }
+  }, [pagination, paginationModel.page]);
 
   const accountOptions = useMemo(
     () => [
@@ -318,7 +342,7 @@ export default function Transactions({
 
   const rows = useMemo(
     () => getTransactionRows(
-      transactions as TransactionListRow[],
+      transactions,
       accountNameById,
       getTransactionId,
       formatDate,
@@ -329,7 +353,7 @@ export default function Transactions({
     bottomOffset: 50,
     minHeight: 360,
     defaultHeight: 620,
-    deps: [loading, errorMessage, rows.length],
+    deps: [loading, errorMessage, rows.length, dateRangeShortcut, customRangeError],
   });
 
   const selectedTransaction = useMemo(() => {
@@ -352,7 +376,6 @@ export default function Transactions({
     drawerOpen && drawerType === "transaction" &&
     (drawerMode === "view" ||
       (drawerMode === "edit" && selectedTransaction?.investment?.id != null));
-  const isStatementView = accountFilter !== "all";
 
   const handleSubmitTransaction = useCallback(
     async (payload: TransactionSavePayload) => {
@@ -457,6 +480,48 @@ export default function Transactions({
     });
   }, []);
 
+  const getRowCurrency = useCallback((row: TransactionTableRow) => {
+    const isReceipt = row.financialClassification === "ORDINARY_INCOME"
+      || row.financialClassification === "INVESTMENT_RECEIPT"
+      || row.financialClassification === "INSURANCE_BENEFIT"
+      || row.type === "INCOME";
+    const accountId = selectedAccount?.id ?? (isReceipt
+      ? row.tx.destinationAccountId ?? row.tx.sourceAccountId
+      : row.tx.sourceAccountId ?? row.tx.destinationAccountId);
+    return row.accountBalancesAfter.find((balance) => balance.accountId === Number(accountId))?.currency
+      || accountCurrencyById[Number(accountId)];
+  }, [selectedAccount?.id, accountCurrencyById]);
+
+  const formatFinancialValue = useCallback((value: number | null, currency?: string | null) =>
+    value == null || !Number.isFinite(value) || !currency
+      ? "Unavailable"
+      : formatCurrency(value, currency, { maximumFractionDigits: 20 }),
+  [formatCurrency]);
+
+  const renderMovement = useCallback((credit: number | null, debit: number | null, currency?: string | null) => {
+    if (credit == null || debit == null || !Number.isFinite(credit) || !Number.isFinite(debit)
+      || credit < 0 || debit < 0 || (!currency && (credit > 0 || debit > 0))) {
+      return <Typography variant="caption" color="text.secondary">Movement unavailable</Typography>;
+    }
+    if (credit === 0 && debit === 0) {
+      return <Typography variant="caption" color="text.secondary">No cash movement</Typography>;
+    }
+    return (
+      <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, whiteSpace: "nowrap" }}>
+        {credit > 0 ? (
+          <Typography variant="caption" component="span" aria-label={`Credit ${formatFinancialValue(credit, currency)}`} sx={{ color: "success.main" }}>
+            +{formatFinancialValue(credit, currency)}
+          </Typography>
+        ) : null}
+        {debit > 0 ? (
+          <Typography variant="caption" component="span" aria-label={`Debit ${formatFinancialValue(debit, currency)}`} sx={{ color: "error.main" }}>
+            -{formatFinancialValue(debit, currency)}
+          </Typography>
+        ) : null}
+      </Box>
+    );
+  }, [formatFinancialValue]);
+
   const columns: GridColDef[] = useMemo(
     () => [
       {
@@ -464,6 +529,7 @@ export default function Transactions({
         headerName: "TRX#",
         flex: 0.75,
         minWidth: 100,
+        sortable: false,
       },
       {
         field: "date",
@@ -474,53 +540,71 @@ export default function Transactions({
         valueFormatter: (_value, row) => (row as TransactionTableRow).dateLabel,
       },
       {
-        field: "category",
-        headerName: isStatementView ? "Description" : "Category",
-        flex: 1.2,
-        minWidth: 150,
+        field: "description",
+        headerName: "Description",
+        flex: 1.4,
+        minWidth: 200,
+        sortable: false,
+        valueGetter: (_value, row) => (row as TransactionTableRow).notes || (row as TransactionTableRow).category,
         renderCell: (params) => {
           const row = params.row as TransactionTableRow;
-          return isStatementView ? (
+          return (
             <Box sx={{ display: "grid", alignContent: "center", minWidth: 0, height: "100%" }}>
-              <Typography variant="body2" noWrap>{row.notes || row.category}</Typography>
-              <Typography variant="caption" color="text.secondary" noWrap>
-                {row.category}{row.investment !== "—" ? ` | ${row.investment}` : ""}
-              </Typography>
+              <Typography variant="body2" noWrap title={row.notes || row.category}>{row.notes || row.category}</Typography>
+              {row.investment !== "—" ? (
+                <Typography variant="caption" color="text.secondary" noWrap title={row.investment}>
+                  {row.investment}
+                </Typography>
+              ) : null}
             </Box>
-          ) : <Typography variant="body2" noWrap>{row.category}</Typography>;
+          );
         },
+      },
+      {
+        field: "category",
+        headerName: "Category",
+        flex: 1.1,
+        minWidth: 150,
+        sortable: false,
       },
       {
         field: "source",
         headerName: "Source account",
         flex: 1.15,
         minWidth: 170,
+        sortable: false,
       },
       {
         field: "destination",
         headerName: "Destination account",
         flex: 1.15,
         minWidth: 170,
+        sortable: false,
       },
       {
         field: "type",
         headerName: "Type",
         flex: 0.9,
-        minWidth: 120,
-        renderCell: (params) => (
+        minWidth: 160,
+        sortable: false,
+        renderCell: (params) => {
+          const { type } = (params.row as TransactionTableRow).tx;
+          return (
           <Box sx={{ display: "flex", alignItems: "center", height: "100%" }}>
             <StatusChip
-              label={String(params.value)}
-              tone={params.value === "TRANSFER" ? "transfer" : params.value === "INVESTMENT" ? "investment" : params.value === "EXPENSE" ? "error" : "success"}
+              label={TYPE_LABELS[type]}
+              tone={type === "TRANSFER" ? "transfer" : type === "INVESTMENT" ? "investment" : type === "EXPENSE" ? "error" : "success"}
             />
           </Box>
-        ),
+          );
+        },
       },
       {
         field: "investment",
         headerName: "Investment",
         flex: 1.25,
         minWidth: 170,
+        sortable: false,
         renderCell: (params) => (
           <Box sx={{ display: "flex", alignItems: "center", height: "100%" }}>
             <Typography variant="body2">
@@ -530,98 +614,43 @@ export default function Transactions({
         ),
       },
       {
-        field: "amount",
-        headerName: "Amount",
-        type: "number",
-        flex: 1,
-        minWidth: 140,
-        renderCell: (params) => {
-          const row = params.row as TransactionTableRow;
-          const isExpense = row.type === "EXPENSE";
-          const isMovement = row.type === "TRANSFER" || row.type === "INVESTMENT";
-          const movementIcon =
-            row.type === "INVESTMENT" ? mdiTrendingUp : mdiSwapHorizontal;
-          const color = isMovement
-            ? row.type === "TRANSFER" ? "movement.transfer" : "movement.investment"
-            : isExpense
-              ? "error.main"
-              : "success.main";
-          return (
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                gap: 0.5,
-                width: "100%",
-                height: "100%",
-                color,
-              }}
-            >
-              {isMovement ? (
-                <Icon path={movementIcon} size={0.7} />
-              ) : null}
-              <Typography
-                variant="body2"
-                sx={{
-                  color,
-                  fontWeight: 600,
-                  lineHeight: 1.2,
-                }}
-              >
-                {isMovement ? "" : isExpense ? "-" : "+"} {formatCurrency(
-                  params.value as number,
-                  accountCurrencyById[Number(row.tx.sourceAccountId ?? row.tx.destinationAccountId)] || summaryCurrency,
-                )}
-              </Typography>
-            </Box>
-          );
-        },
-      },
-      {
-        field: "debitAmount",
-        headerName: "Debit",
-        type: "number",
-        flex: 0.9,
-        minWidth: 130,
-        sortable: false,
-        renderCell: (params) => {
-          const amount = Number(params.value || 0);
-          return (
-            <Typography variant="body2" sx={{ width: "100%", textAlign: "right", color: "error.main", fontWeight: 600 }}>
-              {amount ? formatCurrency(amount, selectedAccount?.currency) : "—"}
-            </Typography>
-          );
-        },
-      },
-      {
-        field: "creditAmount",
-        headerName: "Credit",
-        type: "number",
-        flex: 0.9,
-        minWidth: 130,
-        sortable: false,
-        renderCell: (params) => {
-          const amount = Number(params.value || 0);
-          return (
-            <Typography variant="body2" sx={{ width: "100%", textAlign: "right", color: "success.main", fontWeight: 600 }}>
-              {amount ? formatCurrency(amount, selectedAccount?.currency) : "—"}
-            </Typography>
-          );
-        },
-      },
-      {
         field: "balanceAfter",
         headerName: "Balance After",
         type: "number",
         flex: 1,
-        minWidth: 150,
+        minWidth: 220,
         sortable: false,
-        renderCell: (params) => (
-          <Typography variant="body2" sx={{ width: "100%", textAlign: "right", fontWeight: 700 }}>
-            {params.value == null ? "—" : formatCurrency(Number(params.value), selectedAccount?.currency)}
-          </Typography>
-        ),
+        renderCell: (params) => {
+          const row = params.row as TransactionTableRow;
+          const balances = row.accountBalancesAfter;
+          return (
+            <Box tabIndex={params.hasFocus ? 0 : -1} sx={{ display: "grid", alignContent: "center", width: "100%", height: "100%", gap: 0.5 }}>
+              {balances.length ? balances.map((balance) => (
+                <Box key={balance.accountId} role="group" aria-label={`${balance.accountName} balance and movement`}
+                  sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 1 }}>
+                  {balances.length > 1 ? (
+                    <Typography variant="caption" noWrap title={balance.accountName} sx={{ mr: "auto", minWidth: 0 }}>
+                      {balance.accountName}
+                    </Typography>
+                  ) : null}
+                  <Box sx={{ textAlign: "right", flexShrink: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                      {formatFinancialValue(balance.balance, balance.currency)}
+                    </Typography>
+                    {renderMovement(balance.creditAmount, balance.debitAmount, balance.currency)}
+                  </Box>
+                </Box>
+              )) : (
+                <Box sx={{ textAlign: "right" }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    {formatFinancialValue(row.balanceAfter, getRowCurrency(row))}
+                  </Typography>
+                  {renderMovement(row.creditAmount, row.debitAmount, getRowCurrency(row))}
+                </Box>
+              )}
+            </Box>
+          );
+        },
       },
       {
         field: "actions",
@@ -694,12 +723,9 @@ export default function Transactions({
     [
       openEditDrawer,
       openViewDrawer,
-      formatCurrency,
-      formatDate,
-      isStatementView,
-      accountCurrencyById,
-      summaryCurrency,
-      selectedAccount?.currency,
+      getRowCurrency,
+      formatFinancialValue,
+      renderMovement,
     ],
   );
 
@@ -751,63 +777,74 @@ export default function Transactions({
       };
 
   useHeaderAction("transactions", {
-    label: "Transaction",
+    label: "Add Transaction",
     onClick: handleOpenAdd,
-    disabled: loading,
+    disabled: referenceLoading || Boolean(referenceError),
   });
+
+  const renderEmptyGrid = () => (
+    <Box sx={{ display: "grid", alignContent: "center", height: "100%", p: 2 }}>
+      {pageDataError ? (
+        <EmptyState title="Transaction records unavailable" description="Retry loading the records to continue." actionLabel="Retry" onAction={() => void reload()} />
+      ) : customRangeError ? (
+        <Typography color="text.secondary" textAlign="center">{customRangeError}</Typography>
+      ) : (
+        <EmptyState {...transactionTableEmptyState} />
+      )}
+    </Box>
+  );
+
+  const reportingInfo = report
+    ? `Scope: ${report.context.accountId == null ? "All owned accounts, including inactive accounts" : accountNameById[report.context.accountId] || `Account ${report.context.accountId}`}. `
+      + `${formatDate(getTransactionReportingDate(report.context.from, report.context.timezone))} to ${formatDate(getTransactionReportingDate(report.context.to, report.context.timezone))}, ${report.context.timezone}. `
+      + `Partial recorded history; as of ${formatDate(getTransactionReportingDate(report.context.asOf, report.context.timezone))}. `
+      + (report.context.availableFrom ? `Combined balance history available from ${formatDate(getTransactionReportingDate(report.context.availableFrom, report.context.timezone))}. ` : "")
+      + report.context.unavailableReasons.join(" ")
+    : "";
+  const reportingValue = (value: number | null | undefined) => {
+    if (customRangeError) return "Select dates";
+    if (reportingLoading) return <Skeleton width="70%" />;
+    return value == null || !Number.isFinite(value) || !report?.context.currency || report.context.multiCurrency
+      ? "Unavailable"
+      : formatCurrency(value, report.context.currency, { maximumFractionDigits: 20 });
+  };
+  const reportingStatus = customRangeError ? <Alert severity="info">{customRangeError}</Alert>
+    : reportingQuery.isError ? (
+      <Alert severity="error" action={<AppButton color="inherit" size="small" onClick={() => void reportingQuery.refetch()}>Retry</AppButton>}>
+        {getRuntimeErrorMessage(reportingQuery.error, "Failed to load transaction reporting")}
+      </Alert>
+    ) : reportingLoading ? (
+      <Box sx={{ width: "100%" }}>
+        <Typography role="status" variant="body2" color="text.secondary">Loading financial reporting...</Typography>
+        <Skeleton variant="rounded" height={120} sx={{ mt: 2 }} />
+      </Box>
+    ) : !report ? <Alert severity="info">Financial reporting is unavailable.</Alert>
+      : !report.context.accountIds.length ? <Alert severity="info">No financial accounts are available for this scope.</Alert>
+        : report.context.multiCurrency || !report.context.currency ? (
+          <Alert severity="info">Account currencies cannot be combined without verified conversion. Select an individual account.</Alert>
+        ) : null;
 
   return (
     <div className="w-full">
       <div className="w-full">
         {errorMessage && !drawerOpen && !dialogOpen ? (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert severity="error" sx={{ mb: 2 }}
+            action={pageDataError ? <AppButton color="inherit" size="small" onClick={() => void reload()}>Retry</AppButton> : undefined}
+          >
             {errorMessage}
           </Alert>
         ) : null}
 
-        {!loading && isFirstTransactionSetup ? (
-          <Box
-            sx={{
-              minHeight: {
-                xs: "calc(100dvh - 240px)",
-                md: "calc(100dvh - 220px)",
-              },
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: 1,
-              backgroundColor: "background.paper",
-              px: 2,
-              py: 3,
-            }}
-          >
-            <EmptyState
-              title="No transactions yet"
-              description="Add your first transaction to start tracking cash flow and category trends."
-              actionLabel="Add Transaction"
-              onAction={handleOpenAdd}
-            />
-          </Box>
-        ) : null}
-
-        {!loading && !isFirstTransactionSetup && (
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: "repeat(2, minmax(0, 1fr))",
-                lg: dateRangeShortcut === "custom"
-                  ? "repeat(4, minmax(0, 1fr))"
-                  : "minmax(240px, 0.8fr) minmax(240px, 1fr)",
-              },
-              alignItems: "end",
+              gridTemplateColumns: "repeat(12, minmax(0, 1fr))",
+              alignItems: "start",
               gap: 1.5,
               mb: 1.5,
             }}
           >
+            <Box sx={{ gridColumn: { xs: "span 12", sm: "span 6" }, minWidth: 0 }}>
             <LabeledSelectField
               labelText="Account"
               value={accountFilter}
@@ -818,7 +855,10 @@ export default function Transactions({
               options={accountOptions}
               size="small"
               fullWidth
+              disabled={referenceLoading}
             />
+            </Box>
+            <Box sx={{ gridColumn: { xs: "span 12", sm: "span 6" }, minWidth: 0 }}>
             <LabeledSelectField
               labelText="Period"
               value={dateRangeShortcut}
@@ -834,14 +874,17 @@ export default function Transactions({
                 { value: "lastMonth", label: "Last Month" },
                 { value: "thisMonth", label: "This Month" },
                 { value: "thisYear", label: "This Year" },
+                { value: "currentFinancialYear", label: "Current Financial Year" },
+                { value: "previousFinancialYear", label: "Previous Financial Year" },
                 { value: "custom", label: "Custom Range" },
               ]}
               size="small"
               fullWidth
             />
+            </Box>
             {dateRangeShortcut === "custom" ? (
               <>
-                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                <Box sx={{ gridColumn: { xs: "span 12", sm: "span 6" }, minWidth: 0 }}>
                   <LabeledDateField
                     labelText="From"
                     value={dateRange[0]}
@@ -849,9 +892,11 @@ export default function Transactions({
                       setDateRange([value, dateRange[1]]);
                       resetPage();
                     }}
+                    disableFuture
+                    errorMessage={customRangeError}
                   />
-                </LocalizationProvider>
-                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                </Box>
+                <Box sx={{ gridColumn: { xs: "span 12", sm: "span 6" }, minWidth: 0 }}>
                   <LabeledDateField
                     labelText="To"
                     value={dateRange[1]}
@@ -859,63 +904,71 @@ export default function Transactions({
                       setDateRange([dateRange[0], value]);
                       resetPage();
                     }}
+                    minDate={dateRange[0]?.isValid() ? dateRange[0] : undefined}
                   />
-                </LocalizationProvider>
+                </Box>
               </>
             ) : null}
-          </Box>
-        )}
 
-        {!loading && !isFirstTransactionSetup && (
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                md: "repeat(2, minmax(0, 1fr))",
-                xl: "repeat(4, minmax(0, 1fr))",
+            {[
+              {
+                key: "openingBalance" as const,
+                title: "Opening Balance",
+                info: "Cash balance at the start of the selected period, combined across accounts or for the selected account.",
               },
-              gap: 1.5,
-              mb: 1.5,
-            }}
-          >
-            <KpiCard
-              title={selectedAccount ? "Opening Balance" : "Income"}
-              value={selectedAccount
-                ? formatSummaryValue(transactionSummary.openingBalance)
-                : formatSummaryValue(transactionSummary.totalIncome)}
-              delta={selectedAccount ? "At start of period" : transactionSummary.multiCurrency ? "Select an account for a single-currency total" : "Income transactions"}
-              deltaTone="positive"
-            />
-            <KpiCard
-              title={selectedAccount ? "Money In" : "Expenses"}
-              value={selectedAccount
-                ? formatSummaryValue(transactionSummary.moneyIn)
-                : formatSummaryValue(transactionSummary.totalExpense)}
-              delta={selectedAccount ? "Credits to this account" : transactionSummary.multiCurrency ? "Select an account for a single-currency total" : "Expense transactions"}
-              deltaTone="negative"
-            />
-            <KpiCard
-              title={selectedAccount ? "Money Out" : "Net Cash Flow"}
-              value={selectedAccount
-                ? formatSummaryValue(transactionSummary.moneyOut)
-                : formatSummaryValue(transactionSummary.net)}
-              delta={selectedAccount ? "Debits from this account" : transactionSummary.multiCurrency ? "Not combined across currencies" : "Income less expenses"}
-              deltaTone={selectedAccount ? "negative" : transactionSummary.net !== null && transactionSummary.net >= 0 ? "positive" : "negative"}
-            />
-            <KpiCard
-              title={selectedAccount ? "Closing Balance" : "Transactions"}
-              value={selectedAccount
-                ? formatSummaryValue(transactionSummary.closingBalance)
-                : transactionSummary.transactionCount}
-              delta={selectedAccount ? "At end of period" : "In selected period"}
-              deltaTone="neutral"
-            />
-          </Box>
-        )}
+              {
+                key: "moneyIn" as const,
+                title: "Money In",
+                info: "External cash inflows across all accounts, or all credits to the selected account, during the selected period.",
+              },
+              {
+                key: "moneyOut" as const,
+                title: "Money Out",
+                info: "External cash outflows across all accounts, or all debits from the selected account, during the selected period.",
+              },
+              {
+                key: "closingBalance" as const,
+                title: "Closing Balance",
+                info: "Cash balance at the end of the selected period: opening balance plus money in minus money out.",
+              },
+            ].map((kpi) => (
+              <Box key={kpi.title} sx={{ gridColumn: { xs: "span 12", sm: "span 6", lg: "span 3" }, minWidth: 0 }}>
+                <KpiCard title={kpi.title} value={reportingValue(report?.kpis[kpi.key])} info={`${kpi.info} ${reportingInfo}`} />
+              </Box>
+            ))}
 
-        {!loading && !isFirstTransactionSetup && (
-          <FilterBar onReset={handleResetFilters}>
+            <Box sx={{ gridColumn: { xs: "span 12", md: "span 6" }, minWidth: 0 }}>
+              <SectionCard
+                title="Cash Balance Trend"
+                info={`Historical as-of cash balances for the selected account and period, or consolidated balances across all accounts. Missing values remain gaps, never zero or fabricated history. ${reportingInfo}`}
+                action={report ? <StatusChip label="Partial history" tone="default" /> : undefined}
+                contentSx={{ display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden", scrollbarGutter: "auto" }}
+              >
+                {reportingStatus || (report ? <TransactionTrendChart report={report} kind="balance" /> : null)}
+              </SectionCard>
+            </Box>
+            <Box sx={{ gridColumn: { xs: "span 12", md: "span 6" }, minWidth: 0 }}>
+              <SectionCard
+                title="Cash Flow Trend"
+                info={`Server-aggregated daily, monthly or annual Money In and Money Out. Net Cash Movement is Money In minus Money Out. Internal transfers are excluded across all accounts and included as applicable for a selected account. ${reportingInfo}`}
+                contentSx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, overflow: "hidden", scrollbarGutter: "auto" }}
+              >
+                <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: 1 }}>
+                  <Typography variant="body2" color="text.secondary">Net Cash Movement</Typography>
+                  <Typography variant="body2" component="div" sx={{ fontWeight: 600, minWidth: 80 }}>{reportingValue(report?.netCashMovement)}</Typography>
+                </Box>
+                {reportingStatus || (report ? <TransactionTrendChart report={report} kind="flow" /> : null)}
+              </SectionCard>
+            </Box>
+
+          <Box sx={{ gridColumn: "span 12", minWidth: 0 }}>
+            <SectionCard
+              title="Transaction Records"
+              info="Recorded financial movements for the selected account and period. Search, category, type, sorting and pagination affect only these records. Balance After shows the server-resolved balance with a signed movement beneath it: + for credit, - for debit. Internal transfers show each affected account's balance and movement in All Accounts mode, without contributing to external cash flow. Running balances are independent of grid filters. Unverified balances or movements are unavailable, never assumed zero."
+              height="auto"
+              contentSx={{ minWidth: 0 }}
+            >
+          <FilterBar onReset={handleResetFilters} resetLabel="Reset Grid Filters">
             <SearchBar
               className="self-center"
               value={search}
@@ -957,24 +1010,22 @@ export default function Transactions({
             />
 
           </FilterBar>
-        )}
 
-        {!isFirstTransactionSetup ? (
           <Box ref={transactionTableRef}>
-            <SectionCard height="auto"
-              empty={!loading && rows.length === 0}
-              emptyState={transactionTableEmptyState}
-            >
-              {loading ? (
-                <div className="text-center py-8">Loading...</div>
-              ) : (
                 <DataTable
+                  aria-label="Transaction records"
                   rows={rows}
                   columns={columns}
+                  loading={loading || fetching}
+                  showToolbar
+                  slots={{ toolbar: TransactionGridToolbar, noRowsOverlay: renderEmptyGrid }}
+                  disableColumnFilter
+                  rowHeight={64}
+                  getRowHeight={columnVisibilityByMode[columnMode].balanceAfter === false ? undefined : getTransactionRowHeight}
                   pagination
                   paginationMode="server"
                   sortingMode="server"
-                  rowCount={pagination?.total ?? 0}
+                  rowCount={customRangeError ? 0 : rowCount}
                   pageSizeOptions={[25, 50, 100]}
                   paginationModel={paginationModel}
                   onPaginationModelChange={setPaginationModel}
@@ -983,23 +1034,29 @@ export default function Transactions({
                     setSortModel(model);
                     setPaginationModel((previous) => ({ ...previous, page: 0 }));
                   }}
-                  columnVisibilityModel={{
-                    source: !isStatementView,
-                    destination: !isStatementView,
-                    investment: !isStatementView,
-                    amount: !isStatementView,
-                    debitAmount: isStatementView,
-                    creditAmount: isStatementView,
-                    balanceAfter: isStatementView,
-                  }}
+                  columnVisibilityModel={columnVisibilityByMode[columnMode]}
+                  onColumnVisibilityModelChange={(model) => setColumnVisibilityByMode((previous) => ({
+                    ...previous, [columnMode]: model,
+                  }))}
                   rowBufferPx={400}
                   columnBufferPx={300}
                   containerSx={{ height: tableHeight }}
                 />
-              )}
+          </Box>
             </SectionCard>
           </Box>
-        ) : null}
+
+            <Box sx={{ gridColumn: "span 12", minWidth: 0 }}>
+              <SectionCard
+                title="Financial Movement Breakdown"
+                info={`Money In separates ordinary income, investment receipts, insurance benefits and applicable incoming transfers. Money Out separates investment funding, insurance premiums, recorded expenses and applicable outgoing transfers. Internal transfers are included only for individual accounts. Amounts and proportional distribution come from reporting, never grid pages. ${reportingInfo}`}
+                height="auto"
+                contentSx={{ minWidth: 0 }}
+              >
+                {reportingStatus || (report ? <TransactionMovementBreakdown report={report} /> : null)}
+              </SectionCard>
+            </Box>
+          </Box>
 
         {isTransactionFormDrawerOpen && drawerMode === 'create' ? (
           <TransactionCreateDrawer

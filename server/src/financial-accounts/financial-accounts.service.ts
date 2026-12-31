@@ -3,8 +3,11 @@ import { CreateFinancialAccountDto } from './dto/create-financial-account.dto';
 import { UpdateFinancialAccountDto } from './dto/update-financial-account.dto';
 import { FinancialAccountRepository } from './repositories/financial-account.repository';
 import type { FinancialAccountRecord } from './financial-account.types';
+import { TransactionCalculationEngine } from '../transactions/transaction-calculation.engine';
+import { isNonCashInvestmentActivity, sumCashAmounts } from '../transactions/financial-movement';
 
 export type FinancialAccountWithBalance = FinancialAccountRecord & { currentBalance: number };
+export type FinancialAccountAsOfBalance = FinancialAccountRecord & { currentBalance: number | null };
 
 @Injectable()
 export class FinancialAccountsService {
@@ -14,8 +17,16 @@ export class FinancialAccountsService {
     return this.repository.create(createDto, String(userId));
   }
 
-  async findAll(userId: number): Promise<FinancialAccountWithBalance[]> {
+  async findAll(userId: number): Promise<FinancialAccountWithBalance[]>;
+  async findAll(userId: number, asOf: Date): Promise<FinancialAccountAsOfBalance[]>;
+  async findAll(userId: number, asOf?: Date): Promise<FinancialAccountAsOfBalance[]> {
     const accounts = await this.repository.findAll(String(userId));
+    if (asOf) {
+      const history = await this.repository.findHistoryTransactions(userId, accounts.map((account) => account.id));
+      const balances = new Map(new TransactionCalculationEngine(accounts, history).balancesAt(asOf)
+        .map((entry) => [entry.accountId, entry.balance]));
+      return accounts.map((account) => ({ ...account, currentBalance: balances.get(account.id) ?? null }));
+    }
     return this.withCurrentBalance(accounts);
   }
 
@@ -53,7 +64,8 @@ export class FinancialAccountsService {
   }
 
   async getRecordedBalanceHistory(userId: number, additionalDates: Date[] = [], asOf = new Date(), suppliedAccounts?: FinancialAccountRecord[]) {
-    const accounts = (suppliedAccounts ?? await this.repository.findAll(String(userId))).filter((account) => account.isActive);
+    const allAccounts = suppliedAccounts ?? await this.repository.findAll(String(userId));
+    const accounts = allAccounts.filter((account) => account.isActive);
     const currencies = new Set(accounts.map((account) => String(account.currency ?? '').toUpperCase()));
     const currency = currencies.size === 1 ? [...currencies][0] : null;
     const invalidAccounts = accounts.some((account) => !account.currency || account.openingBalance == null || account.createdAt == null || !Number.isFinite(Number(account.openingBalance)) ||
@@ -78,23 +90,15 @@ export class FinancialAccountsService {
     const accountIds = new Set(accounts.map((account) => account.id));
     const transactions = await this.repository.findHistoryTransactions(userId, [...accountIds]);
     const unavailableReasons: string[] = [];
-    const invalidTransactions = transactions.some((transaction) => transaction.date == null || transaction.amount == null || !Number.isFinite(new Date(transaction.date).getTime()) ||
-      !Number.isFinite(Number(transaction.amount)) || Number(transaction.amount) < 0);
-    const hasFutureActivity = transactions.some((transaction) => new Date(transaction.date) > asOf);
+    const invalidTransactions = transactions.some((transaction) => !isNonCashInvestmentActivity(transaction) &&
+      (transaction.date == null || !Number.isFinite(new Date(transaction.date).getTime()) ||
+        (new Date(transaction.date) <= asOf && (transaction.amount == null ||
+          !Number.isFinite(Number(transaction.amount)) || Number(transaction.amount) < 0))));
     if (invalidTransactions) unavailableReasons.push('Recorded account activity contains missing dates or amounts.');
-    if (hasFutureActivity) unavailableReasons.push('Current account balances include future-dated activity; the current history endpoint is unavailable.');
-    const openingBalance = accounts.reduce((total, account) => total + Number(account.openingBalance), 0);
+    const engine = new TransactionCalculationEngine(allAccounts, transactions);
     const points = [...dates].sort((left, right) => left - right).map((timestamp) => {
-      let cashBalance: number | null = invalidTransactions || (hasFutureActivity && timestamp === asOf.getTime()) ? null : openingBalance;
-      if (cashBalance != null) {
-        transactions.forEach((transaction) => {
-          if (new Date(transaction.date).getTime() > timestamp) return;
-          if (transaction.destinationAccountId != null && accountIds.has(transaction.destinationAccountId) &&
-            ['INCOME', 'TRANSFER', 'INVESTMENT'].includes(transaction.type)) cashBalance! += Number(transaction.amount);
-          if (transaction.sourceAccountId != null && accountIds.has(transaction.sourceAccountId) &&
-            ['EXPENSE', 'TRANSFER', 'INVESTMENT'].includes(transaction.type)) cashBalance! -= Number(transaction.amount);
-        });
-      }
+      const balances = engine.balancesAt(new Date(timestamp)).filter((entry) => accountIds.has(entry.accountId));
+      const cashBalance = sumCashAmounts(balances.map((entry) => entry.balance));
       return { date: new Date(timestamp).toISOString(), cashBalance };
     });
     return { currency, historyQuality: 'partial' as const, from: baseline.toISOString(), points, unavailableReasons };

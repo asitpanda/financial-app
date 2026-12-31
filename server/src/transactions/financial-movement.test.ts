@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateFinancialMovement, getAccountCashMovement } from './financial-movement';
+import { calculateFinancialMovement, getAccountCashMovement, sumCashAmounts } from './financial-movement';
 import type { TransactionRecord } from './transaction.types';
 
 describe('financial-movement', () => {
@@ -7,7 +7,27 @@ describe('financial-movement', () => {
   const asOf = new Date('2026-12-13T12:00:00Z');
   const rows = (values: object[]) => values.map((value) => ({ date: new Date('2026-12-01'), ...value })) as TransactionRecord[];
 
+  describe('sumCashAmounts', () => {
+    it('sums decimal cash exactly while preserving unavailable inputs and known empty balances', () => {
+      expect(sumCashAmounts([0.1, 0.2])).toBe(0.3);
+      expect(sumCashAmounts([0.3, -0.5])).toBe(-0.2);
+      expect(sumCashAmounts([])).toBe(0);
+      expect(sumCashAmounts([1, null])).toBeNull();
+      expect(sumCashAmounts([Infinity])).toBeNull();
+    });
+  });
+
   describe('calculateFinancialMovement', () => {
+    it('excludes non-cash opening evidence and recognizes legacy withdrawals and insurance cash only once', () => {
+      const result = calculateFinancialMovement(rows([
+        { type: 'INVESTMENT', amount: null, date: null, sourceAccountId: 1, investmentEventType: 'OPENING_BALANCE' },
+        { type: 'INCOME', amount: 0.1, destinationAccountId: 1, investmentEventType: 'WITHDRAWAL_PRINCIPAL' },
+        { type: 'INVESTMENT', amount: 0.2, destinationAccountId: 1, investmentEventType: 'BENEFIT_RECEIPT', investmentAccountingTreatment: 'INSURANCE_SAVINGS' },
+        { type: 'INVESTMENT', amount: 0.1, sourceAccountId: 1, investmentEventType: 'PREMIUM' },
+      ]), accounts, asOf).thisMonth;
+      expect(result).toMatchObject({ income: 0, investmentReceipts: 0.3, investmentContributions: 0.1, netCashMovement: 0.2, count: 3 });
+    });
+
     it('separates funding, withdrawals and transfers from ordinary cash flows across the full ledger', () => {
       const result = calculateFinancialMovement(rows([
         { type: 'INCOME', amount: 1000, destinationAccountId: 1 },

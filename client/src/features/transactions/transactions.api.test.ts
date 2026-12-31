@@ -8,11 +8,6 @@ afterEach(() => vi.restoreAllMocks());
 const pageResponse = (page: number, hasNextPage: boolean, ids: string[]): TransactionListResponse => ({
   data: ids.map((id) => ({ id })) as TransactionListResponse['data'],
   pagination: { page, limit: 100, total: 101, totalPages: 2, hasNextPage },
-  summary: {
-    totalIncome: 0, totalExpense: 0, net: 0, transactionCount: 101,
-    openingBalance: null, moneyIn: null, moneyOut: null, closingBalance: null,
-    multiCurrency: false,
-  },
 });
 
 describe('transactions.api', () => {

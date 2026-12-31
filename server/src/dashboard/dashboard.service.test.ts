@@ -41,6 +41,49 @@ describe('DashboardService', () => {
   });
 
   describe('getDashboard', () => {
+    it('does not replace explicitly unavailable as-of cash with a recorded opening balance', async () => {
+      accountService.findAll.mockResolvedValue([
+        { id: 1, currency: 'INR', isActive: true, currentBalance: null, openingBalance: 999 },
+      ]);
+      const result = await service.getDashboard(7);
+      expect(result.financialPosition).toMatchObject({ cashBalance: null, overallWealth: null,
+        cashUnavailableReason: 'An account balance is unavailable.' });
+      expect(result.widgets.cashAvailabilityOutlook.cashAfterCommitments).toBeNull();
+      expect(result.widgets.accountOverview.rows[0]).toMatchObject({ balance: null, percentage: null });
+    });
+
+    it('keeps an empty portfolio at known zero without manufacturing investment performance', async () => {
+      investmentService.loadReportingFacts.mockResolvedValue({ recordedInvestments: [], allInvestments: [], allFacts: {} });
+      investmentService.calculateDashboardPosition.mockResolvedValue({
+        ...currentPosition(), lifetime: null, retirementBucket: null, maturity: null, currency: null, scheduleCurrency: null,
+      });
+      const result = await service.getDashboard(7);
+      expect(result.financialPosition).toMatchObject({ portfolioValue: 0, cashBalance: 1000, overallWealth: 1000,
+        profitLoss: null, returnPercentage: null });
+      expect(result.widgets.retirementWealth).toMatchObject({ bucket: null, monthlyPlannedFunding: null, wealthShare: null });
+    });
+
+    it.each([
+      [{ currency: 'INR', currentBalance: 100 }, { currency: 'USD', currentBalance: 100 }],
+      [{ currency: '', currentBalance: 100 }],
+    ])('does not present a consolidated cash total without verified common currency: %j', async (...accounts) => {
+      accountService.findAll.mockResolvedValue(accounts);
+      const result = await service.getDashboard(7);
+      expect(result.financialPosition.cashBalance).toBeNull();
+      expect(result.financialPosition.cashUnavailableReason).toMatch(/currency/);
+      expect(result.widgets.cashAvailabilityOutlook.cashAfterCommitments).toBeNull();
+    });
+
+    it.each([true, false])('does not substitute zero for an unresolved investment portfolio with compatibleCurrency=%s', async (compatibleCurrency) => {
+      investmentService.calculateDashboardPosition.mockResolvedValue({
+        ...currentPosition(), compatibleCurrency, lifetime: null,
+      });
+      const result = await service.getDashboard(7);
+      expect(result.financialPosition).toMatchObject({ cashBalance: 1000, portfolioValue: null, overallWealth: null,
+        compatibleCurrency });
+      if (!compatibleCurrency) expect(result.widgets.retirementWealth.unavailableReason).toMatch(/common currency/);
+    });
+
     it('reuses current totals and the full schedule for the KPI denominator, cash projection and retirement funding', async () => {
       const result = await service.getDashboard(7);
       expect(Object.keys(result.widgets).sort()).toEqual(['accountOverview', 'cashAvailabilityOutlook', 'financialMovementSummary', 'financialWealthProgression', 'goalsOverview', 'retirementWealth']);
@@ -50,7 +93,7 @@ describe('DashboardService', () => {
       expect(result.widgets.retirementWealth).toMatchObject({ monthlyPlannedFunding: 75, wealthShare: 12.5, fundingMonth: '2027-01' });
       expect(investmentService.loadReportingFacts).toHaveBeenCalledExactlyOnceWith(7, expect.any(Date));
       expect(investmentService.calculateDashboardPosition).toHaveBeenCalledExactlyOnceWith(reporting, expect.any(Date));
-      expect(accountService.findAll).toHaveBeenCalledExactlyOnceWith(7);
+      expect(accountService.findAll).toHaveBeenCalledExactlyOnceWith(7, expect.any(Date));
       expect(transactions.getFinancialMovementSummary).toHaveBeenCalledExactlyOnceWith(7,
         [{ id: 1, currency: 'INR', isActive: true, currentBalance: 1000 }], expect.any(Date));
       expect(result.widgets.accountOverview.rows).toEqual([{ id: 1, name: 'Account', currency: 'INR', balance: 1000, percentage: 100 }]);

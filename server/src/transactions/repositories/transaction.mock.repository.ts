@@ -29,6 +29,7 @@ const withInvestmentContext = (transaction: TransactionRecord): TransactionRecor
       id: investment.id, name: investment.name, institutionName: investment.institutionName,
     } : null,
     investmentEventType: investment && event ? event.eventType : null,
+    investmentAccountingTreatment: investment?.accountingTreatment ?? null,
   };
 };
 

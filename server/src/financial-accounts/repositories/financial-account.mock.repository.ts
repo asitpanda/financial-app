@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { IFinancialAccountDataSourcePort } from './financial-account.datasource.port';
 import { mockTransactionsStore } from '../../mockdata';
 import { mockFinancialAccountsStore as mockFinancialAccounts } from '../../mockdata/financial-state';
+import { mockInvestmentEventsStore, mockInvestmentsStore } from '../../mockdata/financial-state';
 import type { FinancialAccountRecord } from '../financial-account.types';
 import { CreateFinancialAccountDto } from '../dto/create-financial-account.dto';
 import { UpdateFinancialAccountDto } from '../dto/update-financial-account.dto';
@@ -97,9 +98,12 @@ export class FinancialAccountMockRepository implements IFinancialAccountDataSour
     return mockTransactionsStore
       .filter((transaction) => transaction.userId === userId &&
         (includedIds.has(transaction.sourceAccountId as number) || includedIds.has(transaction.destinationAccountId as number)))
-      .map(({ id, type, amount, date, sourceAccountId, destinationAccountId }) => ({
-        id, type, amount, date: new Date(date), sourceAccountId: sourceAccountId ?? null, destinationAccountId: destinationAccountId ?? null,
-      }))
+      .map(({ id, type, amount, date, sourceAccountId, destinationAccountId }) => {
+        const event = mockInvestmentEventsStore.find((item) => item.linkedTransactionId === id &&
+          mockInvestmentsStore.some((investment) => investment.id === item.investmentId && investment.userId === userId));
+        return { id, type, amount, date: date == null ? null : new Date(date), sourceAccountId: sourceAccountId ?? null,
+          destinationAccountId: destinationAccountId ?? null, investmentEventType: event?.eventType ?? null };
+      })
       .sort((left, right) => left.date.getTime() - right.date.getTime() || left.id - right.id);
   }
 }

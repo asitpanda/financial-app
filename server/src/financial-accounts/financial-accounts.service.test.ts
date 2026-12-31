@@ -57,6 +57,18 @@ describe('FinancialAccountsService', () => {
   });
 
   describe('findAll', () => {
+    it('uses the shared as-of ledger for reporting, excluding future activity and preserving unknown balances', async () => {
+      repository.findAll.mockResolvedValue([account(), account({ id: 2, openingBalance: null })]);
+      repository.findHistoryTransactions.mockResolvedValue([
+        { id: 1, type: 'INCOME', amount: 25, date: new Date('2026-12-01'), sourceAccountId: null, destinationAccountId: 1 },
+        { id: 2, type: 'INCOME', amount: 999, date: new Date('2027-01-01'), sourceAccountId: null, destinationAccountId: 1 },
+      ]);
+      const result = await service.findAll(42, new Date('2026-12-29'));
+      expect(result.map((item) => item.currentBalance)).toEqual([125, null]);
+      expect(repository.sumTransactionFlows).not.toHaveBeenCalled();
+      expect(repository.findHistoryTransactions).toHaveBeenCalledWith(42, [1, 2]);
+    });
+
     it('adds current balances using incoming and outgoing transaction flows', async () => {
       const accounts = [account(), account({ id: 2, openingBalance: 250 })];
       repository.findAll.mockResolvedValue(accounts);
@@ -152,6 +164,12 @@ describe('FinancialAccountsService', () => {
   describe('getRecordedBalanceHistory', () => {
     const asOf = new Date('2026-01-31T23:59:59.999Z');
 
+    it('reuses the supplied owned account cohort without an independent account collection read', async () => {
+      const history = await service.getRecordedBalanceHistory(42, [], asOf, [account()]);
+      expect(repository.findAll).not.toHaveBeenCalled();
+      expect(history.points[history.points.length - 1].cashBalance).toBe(100);
+    });
+
     it('starts after all active accounts are onboarded and cancels internal transfers', async () => {
       repository.findAll.mockResolvedValue([
         account(), account({ id: 2, openingBalance: 200, createdAt: new Date('2026-01-15') }),
@@ -184,17 +202,38 @@ describe('FinancialAccountsService', () => {
       repository.findAll.mockResolvedValue([account()]);
       repository.findHistoryTransactions.mockResolvedValue([{ id: 1, type: 'INCOME', amount: null, date: new Date('2026-01-02'), destinationAccountId: 1 }]);
       const history = await service.getRecordedBalanceHistory(42, [], asOf);
-      expect(history.points.every((point) => point.cashBalance === null)).toBe(true);
+      expect(history.points[0].cashBalance).toBe(100);
+      expect(history.points[history.points.length - 1].cashBalance).toBeNull();
       expect(history.unavailableReasons).toContain('Recorded account activity contains missing dates or amounts.');
     });
 
-    it('does not claim current reconciliation when stored balances include future activity', async () => {
+    it('excludes future activity consistently from historical and current reporting endpoints', async () => {
       repository.findAll.mockResolvedValue([account()]);
       repository.findHistoryTransactions.mockResolvedValue([{ id: 1, type: 'INCOME', amount: 50, date: new Date('2026-02-01'), destinationAccountId: 1 }]);
       const history = await service.getRecordedBalanceHistory(42, [], asOf);
       expect(history.points[0].cashBalance).toBe(100);
-      expect(history.points[history.points.length - 1].cashBalance).toBeNull();
-      expect(history.unavailableReasons[0]).toMatch(/future-dated/);
+      expect(history.points[history.points.length - 1].cashBalance).toBe(100);
+      expect(history.unavailableReasons).toEqual([]);
+    });
+
+    it('does not let undated non-cash imports or future invalid amounts invalidate current bank evidence', async () => {
+      repository.findAll.mockResolvedValue([account()]);
+      repository.findHistoryTransactions.mockResolvedValue([
+        { id: 1, type: 'INVESTMENT', amount: null, date: null, sourceAccountId: 1, investmentEventType: 'OPENING_BALANCE' },
+        { id: 2, type: 'INCOME', amount: null, date: new Date('2027-01-01'), destinationAccountId: 1 },
+      ]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points.every((point) => point.cashBalance === 100)).toBe(true);
+      expect(history.unavailableReasons).toEqual([]);
+    });
+
+    it('keeps verified transfers involving inactive accounts in the active cohort cash history', async () => {
+      repository.findAll.mockResolvedValue([account(), account({ id: 2, isActive: false })]);
+      repository.findHistoryTransactions.mockResolvedValue([
+        { id: 1, type: 'TRANSFER', amount: 25, date: new Date('2026-01-02'), sourceAccountId: 2, destinationAccountId: 1 },
+      ]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points[history.points.length - 1].cashBalance).toBe(125);
     });
 
     it('rejects cross-currency aggregation before reading account activity', async () => {
@@ -210,6 +249,39 @@ describe('FinancialAccountsService', () => {
       const history = await service.getRecordedBalanceHistory(42, [], asOf);
       expect(history.points).toEqual([]);
       expect(history.from).toBeNull();
+    });
+
+    it('fills only supported month endpoints and ignores future or invalid additional dates', async () => {
+      repository.findAll.mockResolvedValue([account()]);
+      const history = await service.getRecordedBalanceHistory(42,
+        [new Date('invalid'), new Date('2027-01-01')], new Date('2026-03-15'));
+      expect(history.points.map((point) => point.date)).toEqual([
+        '2026-01-01T23:59:59.999Z', '2026-01-31T23:59:59.999Z', '2026-02-28T23:59:59.999Z', '2026-03-15T00:00:00.000Z',
+      ]);
+      expect(history.points.every((point) => point.cashBalance === 100)).toBe(true);
+    });
+
+    it('reports a known empty cash cohort and clips same-day onboarding to the reporting instant', async () => {
+      repository.findAll.mockResolvedValue([]);
+      expect((await service.getRecordedBalanceHistory(42, [], asOf)).points).toEqual([
+        { date: asOf.toISOString(), cashBalance: 0 },
+      ]);
+      const today = new Date('2026-01-31T12:00:00Z');
+      repository.findAll.mockResolvedValue([account({ createdAt: new Date('2026-01-31T10:00:00Z') })]);
+      expect((await service.getRecordedBalanceHistory(42, [], today)).from).toBe(today.toISOString());
+      repository.findAll.mockResolvedValue([]);
+      expect((await service.getRecordedBalanceHistory(42, [new Date('2026-01-10')], asOf)).from)
+        .toBe('2026-01-10T23:59:59.999Z');
+    });
+
+    it.each([
+      { currency: '' }, { openingBalance: null }, { createdAt: null },
+      { createdAt: new Date('2027-01-01') }, { openingBalance: NaN },
+    ])('does not certify cash history with incomplete onboarding evidence: %j', async (overrides) => {
+      repository.findAll.mockResolvedValue([account(overrides)]);
+      const history = await service.getRecordedBalanceHistory(42, [], asOf);
+      expect(history.points).toEqual([]);
+      expect(history.unavailableReasons.length).toBeGreaterThan(0);
     });
   });
 });

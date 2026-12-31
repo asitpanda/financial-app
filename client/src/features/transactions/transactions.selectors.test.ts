@@ -174,6 +174,9 @@ describe("transactions.selectors", () => {
         debitAmount: 1250,
         creditAmount: 0,
         balanceAfter: 7500,
+        accountBalancesAfter: [{ accountId: 7, accountName: "Checking", currency: "USD", balance: 7500 }],
+        financialClassification: "INVESTMENT_FUNDING",
+        financialUnavailableReason: null,
       };
       const formatDate = vi.fn(() => "Nov 9, 2026");
       const getTransactionId = vi.fn((row: TransactionRecord) => row._id || row.id);
@@ -199,6 +202,9 @@ describe("transactions.selectors", () => {
         debitAmount: 1250,
         creditAmount: 0,
         balanceAfter: 7500,
+        accountBalancesAfter: transaction.accountBalancesAfter,
+        financialClassification: "INVESTMENT_FUNDING",
+        financialUnavailableReason: null,
         dateLabel: "Nov 9, 2026",
       });
       expect(row.tx).toBe(transaction);
@@ -230,7 +236,7 @@ describe("transactions.selectors", () => {
 
       expect(row).toMatchObject({
         category: "Uncategorized",
-        source: "Unknown source",
+        source: "No source",
         destination: "No destination",
         amount: 0,
         notes: "",

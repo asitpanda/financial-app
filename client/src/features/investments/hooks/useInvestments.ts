@@ -37,6 +37,7 @@ const getMetadataQueryOptions = {
 } as const;
 
 const invalidateInvestmentSummaryQueries = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.invalidateQueries({ queryKey: ['transactions'] });
   queryClient.invalidateQueries({ queryKey: ['financial-accounts'] });
   queryClient.invalidateQueries({ queryKey: ['investments'] });
   queryClient.invalidateQueries({ queryKey: ['investments', 'dashboard'], exact: true });

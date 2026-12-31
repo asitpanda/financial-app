@@ -75,3 +75,37 @@ flowchart LR
 - Investment creation/update and contribution/withdrawal commands use the workflow session for coordinated lookups and writes, while retaining existing feature repositories and service rules.
 - The optional database transaction handle is passed through to existing repository writes; services do not query Prisma directly. Mock adapters see staged stores during the workflow and committed stores otherwise.
 - Mock success publishes staged records together; failures discard them. No database connection, durable storage or cross-provider data copying is implied.
+
+## Transactions server reads and writes
+
+```mermaid
+flowchart TB
+    CLIENT[Existing authentication / validation / exception handling]
+    CLIENT --> CTRL[TransactionsController]
+    CTRL --> REPORT[GET /api/transactions/reporting<br/>Account + Period]
+    CTRL --> GRID[GET /api/transactions<br/>Scope + grid filters / sorting / pagination]
+    REPORT --> SVC[TransactionsService]
+    GRID --> SVC
+    SVC --> CALC[Pure TransactionCalculationEngine<br/>Loaded facts + explicit reporting dates]
+    CALC --> HELPERS[Shared financial-movement rules<br/>Decimal cash sums / classification / debit-credit]
+    CALC --> PERIOD[Existing period generator<br/>Explicit clock + IST boundaries]
+    SVC --> REPO[Existing stable repositories]
+    REPO --> PORT[Datasource ports]
+    PORT --> DI[Existing provider-backed DI]
+    DI --> PRISMA[Prisma adapter]
+    DI --> MOCK[Mock adapter]
+    PRISMA --> DB[(PostgreSQL)]
+    MOCK --> STORES[(Shared mock stores)]
+    DASH[DashboardService] --> SVC
+    DASH --> ACC[FinancialAccountsService<br/>Explicit as-of balances / recorded cash history]
+    ACC --> CALC
+    ACC --> REPO
+    SVC -->|financial commands only| WF[Existing FinancialWorkflowRepository]
+    WF --> SESSION[Existing provider-selected atomic workflow]
+    SESSION --> PRISMA
+    SESSION --> MOCK
+    PRISMA -->|existing derived investment synchronization| INV[InvestmentCalculationEngine]
+    MOCK -->|existing derived investment synchronization| INV
+```
+
+Reporting is read-only. Grid reads calculate row balances but never call reporting aggregation. The investment analytics service remains investment-specific; cash reporting reuses its applicable period generator, not its fact-loading orchestration. No new reporting module, repository, table or provider conditional is introduced. The client migration to the separated endpoints follows this server-only rollout.

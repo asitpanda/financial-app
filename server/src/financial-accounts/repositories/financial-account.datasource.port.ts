@@ -11,6 +11,7 @@ export interface AccountHistoryTransaction {
   date: Date;
   sourceAccountId: number | null;
   destinationAccountId: number | null;
+  investmentEventType?: string | null;
 }
 
 export interface IFinancialAccountDataSourcePort {

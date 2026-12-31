@@ -5,6 +5,8 @@ import type {
   UpdateTransactionDto,
   TransactionListQuery,
   TransactionListResponse,
+  TransactionScopeQuery,
+  TransactionReportingResponse,
 } from "./transaction.types";
 
 const getTransactionById = async (id: string): Promise<Transaction> => {
@@ -61,6 +63,11 @@ const getTransactionHistory = async (
 };
 
 export const transactionApi = {
+  getReporting: async (scope: TransactionScopeQuery): Promise<TransactionReportingResponse> => {
+    const response = await apiClient.get<TransactionReportingResponse>("/transactions/reporting", { params: scope });
+    return response.data;
+  },
+
   getPage: getTransactionPage,
 
   getHistory: getTransactionHistory,

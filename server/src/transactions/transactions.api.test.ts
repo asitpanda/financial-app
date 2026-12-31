@@ -12,6 +12,7 @@ const transactionsService = {
   recordContribution: vi.fn(),
   recordWithdrawal: vi.fn(),
   findPage: vi.fn(),
+  getReporting: vi.fn(),
   findByDateRange: vi.fn(),
   findOne: vi.fn(),
   update: vi.fn(),
@@ -64,7 +65,11 @@ describe('Transactions API', () => {
     transactionsService.findPage.mockResolvedValue({
       data: [{ id: 19, type: 'EXPENSE', amount: 25, date: new Date('2026-10-01'), debitAmount: null, creditAmount: null, balanceAfter: null }],
       pagination: { page: 1, limit: 25, total: 1, totalPages: 1, hasNextPage: false },
-      summary: { totalIncome: 0, totalExpense: 25, net: -25, transactionCount: 1, openingBalance: null, moneyIn: null, moneyOut: null, closingBalance: null, multiCurrency: false },
+    });
+    transactionsService.getReporting.mockResolvedValue({
+      context: { currency: 'INR', asOf: '2026-12-29T00:00:00.000Z' },
+      kpis: { openingBalance: 100, moneyIn: 50, moneyOut: 25, closingBalance: 125 },
+      netCashMovement: 25, cashBalanceTrend: [], cashFlowTrend: [], financialMovementBreakdown: { moneyIn: [], moneyOut: [] },
     });
     transactionsService.findByDateRange.mockResolvedValue([{ id: 19, type: 'EXPENSE' }]);
     transactionsService.findOne.mockResolvedValue({ id: 19, type: 'EXPENSE' });
@@ -77,16 +82,49 @@ describe('Transactions API', () => {
   });
 
   describe('GET /api/transactions', () => {
-    it('uses bounded pagination defaults and serializes rows, metadata and summaries', async () => {
+    it('uses bounded pagination defaults and serializes rows and metadata without a reporting summary', async () => {
       const response = await request(app.getHttpServer()).get('/api/transactions');
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({
         data: [{ id: 19, type: 'EXPENSE', amount: 25, date: '2026-10-01T00:00:00.000Z', debitAmount: null, creditAmount: null, balanceAfter: null }],
         pagination: { page: 1, limit: 25, total: 1, totalPages: 1, hasNextPage: false },
-        summary: { totalIncome: 0, totalExpense: 25, net: -25, transactionCount: 1, openingBalance: null, moneyIn: null, moneyOut: null, closingBalance: null, multiCurrency: false },
       });
       expect(transactionsService.findPage).toHaveBeenCalledWith(7, { page: 1, limit: 25 });
+      expect(transactionsService.getReporting).not.toHaveBeenCalled();
+    });
+
+    describe('GET /api/transactions/reporting', () => {
+      it('routes separately from numeric IDs and forwards only the transformed reporting scope', async () => {
+        const response = await request(app.getHttpServer())
+          .get('/api/transactions/reporting?accountId=9&period=currentFinancialYear');
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({
+          kpis: { openingBalance: 100, moneyIn: 50, moneyOut: 25, closingBalance: 125 },
+          netCashMovement: 25, financialMovementBreakdown: { moneyIn: [], moneyOut: [] },
+        });
+        expect(transactionsService.getReporting).toHaveBeenCalledWith(7, { accountId: 9, period: 'currentFinancialYear' });
+        expect(transactionsService.findPage).not.toHaveBeenCalled();
+        expect(transactionsService.findOne).not.toHaveBeenCalled();
+      });
+
+      it.each(['search=rent', 'page=1', 'limit=25', 'categoryId=1', 'type=INCOME', 'sortBy=date',
+        'accountId=0', 'period=unsupported', 'fromDate=invalid', 'fromDate=2026-02-30', 'userId=99'])('rejects invalid or grid-only reporting input: %s', async (query) => {
+        const response = await request(app.getHttpServer()).get(`/api/transactions/reporting?${query}`);
+        expect(response.status).toBe(400);
+        expect(transactionsService.getReporting).not.toHaveBeenCalled();
+      });
+
+      it('preserves authentication and domain error mapping for the independent read', async () => {
+        authenticated = false;
+        expect((await request(app.getHttpServer()).get('/api/transactions/reporting')).status).toBe(401);
+        expect(transactionsService.getReporting).not.toHaveBeenCalled();
+        authenticated = true;
+        transactionsService.getReporting.mockRejectedValueOnce(new BadRequestException('The selected account does not exist.'));
+        const response = await request(app.getHttpServer()).get('/api/transactions/reporting?accountId=99');
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe('The selected account does not exist.');
+      });
     });
 
     it('filters by a valid transaction type', async () => {
@@ -128,7 +166,7 @@ describe('Transactions API', () => {
 
     it.each([
       'page=0', 'page=1.5', 'limit=101', 'limit=0',
-      'accountId=invalid', 'categoryId=-1', 'fromDate=invalid',
+      'accountId=invalid', 'categoryId=-1', 'fromDate=invalid', 'fromDate=2026-02-30',
       'sortBy=unsupported', 'sortDirection=up', 'userId=99',
     ])('rejects invalid or unrecognized query values (%s)', async (query) => {
       const response = await request(app.getHttpServer()).get(`/api/transactions?${query}`);

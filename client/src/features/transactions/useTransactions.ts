@@ -7,6 +7,7 @@ import { getGoals } from "../goals/goals.api";
 import { getFinancialAccounts } from "../accounts/financialAccounts.api";
 import type { FinancialAccountRecord } from "../accounts/types/account.types";
 import { useNotificationStore } from "../../store/notificationStore";
+import { getRuntimeErrorMessage } from "../../utils/errorMessage";
 import type { Goal } from "../../types";
 import type {
   CreateTransactionDto,
@@ -14,24 +15,9 @@ import type {
   TransactionRecord,
   TransactionListQuery,
   TransactionListResponse,
-  TransactionPageSummary,
   TransactionSavePayload,
+  TransactionScopeQuery,
 } from "./transaction.types";
-
-const toApplicationTransactionModel = (
-  responseDto: TransactionRecord,
-): TransactionRecord => {
-  return {
-    ...responseDto,
-    category:
-      responseDto.category || responseDto.categoryLabelSnapshot || "",
-    source:
-      responseDto.source ||
-      (responseDto.sourceAccountId != null
-        ? String(responseDto.sourceAccountId)
-        : ""),
-  };
-};
 
 interface TransactionGoalRecord extends Goal {
   _id?: string;
@@ -47,18 +33,6 @@ interface TransactionReferenceData {
   accounts: FinancialAccountRecord[];
 }
 
-const emptyPageSummary: TransactionPageSummary = {
-  totalIncome: 0,
-  totalExpense: 0,
-  net: 0,
-  transactionCount: 0,
-  openingBalance: null,
-  moneyIn: null,
-  moneyOut: null,
-  closingBalance: null,
-  multiCurrency: false,
-};
-
 export const useTransactionHistory = (
   filters: Omit<TransactionListQuery, "page" | "limit">,
   enabled = true,
@@ -68,6 +42,24 @@ export const useTransactionHistory = (
     queryFn: () => transactionApi.getHistory(filters),
     enabled,
   });
+};
+
+export const useTransactionReporting = (scope: TransactionScopeQuery, enabled = true) => {
+  const pushNotification = useNotificationStore((state) => state.pushNotification);
+  const query = useQuery({
+    queryKey: ["transactions", "reporting", scope],
+    queryFn: () => transactionApi.getReporting(scope),
+    enabled,
+  });
+  useEffect(() => {
+    if (query.error) {
+      pushNotification({
+        type: "error",
+        message: getRuntimeErrorMessage(query.error, "Failed to load transaction reporting"),
+      });
+    }
+  }, [query.error, pushNotification]);
+  return query;
 };
 
 export const useTransaction = (id: string) => {
@@ -182,9 +174,8 @@ export const useTransactionReferenceData = (enabled = true) =>
   });
 
 export const useTransactionPageData = (
-  hasPrefetched: boolean,
-  prefetchedTransactions: TransactionRecord[] = [],
   listQuery: TransactionListQuery = { page: 1, limit: 25 },
+  enabled = true,
 ) => {
   const pushNotification = useNotificationStore(
     (state) => state.pushNotification,
@@ -194,19 +185,7 @@ export const useTransactionPageData = (
   const listQueryResult = useQuery<TransactionListResponse>({
     queryKey: ["transactions", "list", listQuery],
     queryFn: () => transactionApi.getPage(listQuery),
-    initialData: hasPrefetched
-      ? {
-          data: prefetchedTransactions.map(toApplicationTransactionModel) as TransactionListResponse["data"],
-          pagination: {
-            page: listQuery.page,
-            limit: listQuery.limit,
-            total: prefetchedTransactions.length,
-            totalPages: Math.ceil(prefetchedTransactions.length / listQuery.limit),
-            hasNextPage: false,
-          },
-          summary: emptyPageSummary,
-        }
-      : undefined,
+    enabled,
   });
 
   useEffect(() => {
@@ -215,17 +194,22 @@ export const useTransactionPageData = (
   }, [referenceQuery.error, listQueryResult.error, pushNotification]);
 
   const reload = async () => {
-    await Promise.all([referenceQuery.refetch(), listQueryResult.refetch()]);
+    await Promise.all([
+      referenceQuery.refetch(),
+      ...(enabled ? [listQueryResult.refetch()] : []),
+    ]);
   };
 
   return {
     transactions: listQueryResult.data?.data || [],
     pagination: listQueryResult.data?.pagination,
-    summary: listQueryResult.data?.summary || emptyPageSummary,
     categories: referenceQuery.data?.categories || [],
     goals: referenceQuery.data?.goals || [],
     accounts: referenceQuery.data?.accounts || [],
     loading: listQueryResult.isLoading || referenceQuery.isLoading,
+    fetching: listQueryResult.isFetching,
+    referenceLoading: referenceQuery.isLoading,
+    referenceError: referenceQuery.error,
     error: referenceQuery.error || listQueryResult.error,
     reload,
   };

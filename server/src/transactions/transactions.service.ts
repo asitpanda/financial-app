@@ -1,5 +1,7 @@
 import { Injectable, BadRequestException, ConflictException } from '@nestjs/common';
-import { calculateFinancialMovement, getAccountCashMovement } from './financial-movement';
+import { calculateFinancialMovement } from './financial-movement';
+import { TransactionCalculationEngine } from './transaction-calculation.engine';
+import { resolveTransactionPeriod } from './transaction-reporting-period';
 import {
   InvestmentEventSource,
   InvestmentEventStatus,
@@ -20,8 +22,7 @@ import type { FinancialWorkflowSession } from '../financial-workflows/financial-
 import { buildPage } from '../common/listing/listing.utils';
 import type {
   TransactionListQuery,
-  TransactionListRow,
-  TransactionPeriodSummary,
+  TransactionScopeQuery,
 } from './transaction.types';
 
 @Injectable()
@@ -46,104 +47,43 @@ export class TransactionsService {
   }
 
   async findPage(userId: number, query: TransactionListQuery) {
-    if (
-      query.fromDate &&
-      query.toDate &&
-      new Date(query.fromDate).getTime() > new Date(query.toDate).getTime()
-    ) {
-      throw new BadRequestException('The transaction date range is invalid.');
-    }
+    const range = this.resolvePeriod(query, new Date());
+    const accounts = await this.loadAccounts(userId, query.accountId);
+    const { period, fromDate, toDate, ...gridQuery } = query;
+    const resolvedQuery = { ...gridQuery, fromDate: range.from?.toISOString(), toDate: range.to.toISOString() };
+    const [result, ledger] = await Promise.all([
+      this.repository.findPage(userId, resolvedQuery),
+      this.repository.findAll(userId),
+    ]);
+    const page = buildPage(result, query);
+    const engine = new TransactionCalculationEngine(accounts, ledger);
+    return { ...page, data: page.data.map((transaction) => ({
+      ...transaction, ...engine.resolveRow(transaction.id, query.accountId),
+    })) };
+  }
 
-    const account = query.accountId
-      ? await this.financialAccountsService.findOne(query.accountId, userId)
-      : null;
-    if (query.accountId && !account) {
+  async getReporting(userId: number, query: TransactionScopeQuery, asOf = new Date()) {
+    const range = this.resolvePeriod(query, asOf);
+    const accounts = await this.loadAccounts(userId, query.accountId);
+    const ledger = await this.repository.findAll(userId);
+    return new TransactionCalculationEngine(accounts, ledger).report(range, query.accountId);
+  }
+
+  private resolvePeriod(query: TransactionScopeQuery, asOf: Date) {
+    try {
+      return resolveTransactionPeriod(query, asOf);
+    } catch (error) {
+      if (error instanceof RangeError) throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
+
+  private async loadAccounts(userId: number, accountId?: number) {
+    const accounts = await this.financialAccountsService.findAll(userId);
+    if (accountId != null && !accounts.some((account) => account.id === accountId)) {
       throw new BadRequestException('The selected account does not exist.');
     }
-
-    const result = await this.repository.findPage(userId, query);
-    const page = buildPage(result, query);
-    let rows: TransactionListRow[];
-    let summary: TransactionPeriodSummary;
-
-    if (account) {
-      const ledger = await this.repository.findAllForAccount(userId, account.id);
-      const accountId = Number(account.id);
-      const amountByTransactionId = new Map<number, {
-        debitAmount: number;
-        creditAmount: number;
-        balanceAfter: number;
-      }>();
-      const from = query.fromDate ? new Date(query.fromDate).getTime() : Number.NEGATIVE_INFINITY;
-      const to = query.toDate ? new Date(query.toDate).getTime() : Number.POSITIVE_INFINITY;
-      let balance = Number(account.openingBalance || 0);
-      let openingBalance = balance;
-      let moneyIn = 0;
-      let moneyOut = 0;
-      let transactionCount = 0;
-
-      for (const transaction of ledger) {
-        const amount = Number(transaction.amount || 0);
-        const { debitAmount, creditAmount } = getAccountCashMovement({ ...transaction, amount }, accountId);
-        const timestamp = new Date(transaction.date).getTime();
-        balance += creditAmount - debitAmount;
-        amountByTransactionId.set(transaction.id, { debitAmount, creditAmount, balanceAfter: balance });
-
-        if (timestamp < from) {
-          openingBalance = balance;
-        } else if (timestamp <= to) {
-          moneyIn += creditAmount;
-          moneyOut += debitAmount;
-          transactionCount += 1;
-        }
-      }
-
-      const closingBalance = openingBalance + moneyIn - moneyOut;
-      rows = page.data.map((transaction) => ({
-        ...transaction,
-        debitAmount: amountByTransactionId.get(transaction.id)?.debitAmount ?? 0,
-        creditAmount: amountByTransactionId.get(transaction.id)?.creditAmount ?? 0,
-        balanceAfter: amountByTransactionId.get(transaction.id)?.balanceAfter ?? null,
-      }));
-      summary = {
-        totalIncome: null,
-        totalExpense: null,
-        net: null,
-        transactionCount,
-        openingBalance,
-        moneyIn,
-        moneyOut,
-        closingBalance,
-        multiCurrency: false,
-      };
-    } else {
-      const [typeTotals, accounts] = await Promise.all([
-        this.repository.getPeriodTypeTotals(userId, query.fromDate, query.toDate),
-        this.financialAccountsService.findAll(userId),
-      ]);
-      const income = typeTotals.find((item) => item.type === 'INCOME')?.amount ?? 0;
-      const expense = typeTotals.find((item) => item.type === 'EXPENSE')?.amount ?? 0;
-      const multiCurrency = new Set(accounts.map((item) => item.currency)).size > 1;
-      summary = {
-        totalIncome: multiCurrency ? null : income,
-        totalExpense: multiCurrency ? null : expense,
-        net: multiCurrency ? null : income - expense,
-        transactionCount: typeTotals.reduce((count, item) => count + item.count, 0),
-        openingBalance: null,
-        moneyIn: null,
-        moneyOut: null,
-        closingBalance: null,
-        multiCurrency,
-      };
-      rows = page.data.map((transaction) => ({
-        ...transaction,
-        debitAmount: null,
-        creditAmount: null,
-        balanceAfter: null,
-      }));
-    }
-
-    return { ...page, data: rows, summary };
+    return accounts;
   }
 
   async findOne(id: number, userId: number) {

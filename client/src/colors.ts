@@ -168,6 +168,12 @@ export const getInvestmentChartSeriesColors = (mode: "light" | "dark") =>
     ? { currentValueHex: "#5eead4", investedHex: "#fbbf24", investedAltHex: "#60a5fa" }
     : INVESTMENT_CHART_SERIES_COLORS;
 
+export const getCashMovementChartSeriesColors = (mode: "light" | "dark") => ({
+  cashBalance: themeColors[mode].primary,
+  moneyIn: getInvestmentChartSeriesColors(mode).currentValueHex,
+  moneyOut: getInvestmentChartSeriesColors(mode).investedHex,
+});
+
 export const CHART_TOOLTIP_COLORS = {
   backgroundHex: "#0b1220",
   borderHex: "#64748b",
@@ -179,6 +185,9 @@ export const CHART_TOOLTIP_COLORS = {
   positiveHex: "#86efac",
   negativeHex: "#fda4af",
   neutralHex: "#e2e8f0",
+  cashBalanceHex: themeColors.dark.primary,
+  moneyInHex: getCashMovementChartSeriesColors("dark").moneyIn,
+  moneyOutHex: getCashMovementChartSeriesColors("dark").moneyOut,
 } as const;
 
 export const PROFIT_RETURN_PALETTE = [

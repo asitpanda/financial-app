@@ -9,6 +9,7 @@ import { UpdateTransactionDto } from '../dto/update-transaction.dto';
 import { parseRequiredDateInput } from '../../common/utils/date-input';
 import { resolveGoalTransactionDelta } from '../../goals/goal-progress';
 import { getListOffset } from '../../common/listing/listing.utils';
+import { resolveAccountingTreatment } from '../../investments/investment.types';
 import type {
   TransactionCreateData,
   TransactionGoalDeltaSource,
@@ -41,6 +42,9 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
                 id: true,
                 name: true,
                 institutionName: true,
+                accountingTreatmentOverride: true,
+                assetCategoryRef: { select: { accountingTreatment: true } },
+                assetTypeRef: { select: { accountingTreatment: true } },
               },
             },
           },
@@ -48,11 +52,19 @@ export class TransactionPrismaRepository implements ITransactionDataSourcePort {
       },
     });
 
-    return transactions.map(({ linkedInvestmentEvents, ...transaction }) => ({
-      ...transaction,
-      investment: linkedInvestmentEvents[0]?.investment ?? null,
-      investmentEventType: linkedInvestmentEvents[0]?.eventType ?? null,
-    }));
+    return transactions.map(({ linkedInvestmentEvents, ...transaction }) => {
+      const investment = linkedInvestmentEvents[0]?.investment;
+      return {
+        ...transaction,
+        investment: investment ? { id: investment.id, name: investment.name, institutionName: investment.institutionName } : null,
+        investmentEventType: linkedInvestmentEvents[0]?.eventType ?? null,
+        investmentAccountingTreatment: investment ? resolveAccountingTreatment({
+          accountingTreatmentOverride: investment.accountingTreatmentOverride,
+          assetCategoryAccountingTreatment: investment.assetCategoryRef?.accountingTreatment,
+          assetTypeAccountingTreatment: investment.assetTypeRef?.accountingTreatment,
+        }) : null,
+      };
+    });
   }
 
   private normalizeOptionalInt(value: unknown, fieldName: string): number | null {

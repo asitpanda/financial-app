@@ -51,9 +51,22 @@ describe('FinancialAccountPrismaRepository', () => {
       await expect(repository.findHistoryTransactions(42, [7, 8])).resolves.toEqual([]);
       expect(prisma.transaction.findMany).toHaveBeenCalledWith({
         where: { userId: 42, OR: [{ sourceAccountId: { in: [7, 8] } }, { destinationAccountId: { in: [7, 8] } }] },
-        select: { id: true, type: true, amount: true, date: true, sourceAccountId: true, destinationAccountId: true },
+        select: { id: true, type: true, amount: true, date: true, sourceAccountId: true, destinationAccountId: true,
+          linkedInvestmentEvents: { where: { investment: { userId: 42 } }, take: 1, select: { eventType: true } } },
         orderBy: [{ date: 'asc' }, { id: 'asc' }],
       });
+    });
+
+    it('projects linked non-cash evidence so opening imports and retained income are not bank flows', async () => {
+      const base = { id: 1, type: 'INVESTMENT', amount: 25, date: new Date('2026-01-01'), sourceAccountId: 7, destinationAccountId: null };
+      prisma.transaction.findMany.mockResolvedValue([
+        { ...base, linkedInvestmentEvents: [{ eventType: 'OPENING_BALANCE' }] },
+        { ...base, id: 2, linkedInvestmentEvents: [] },
+      ]);
+      await expect(repository.findHistoryTransactions(42, [7])).resolves.toEqual([
+        { ...base, investmentEventType: 'OPENING_BALANCE' },
+        { ...base, id: 2, investmentEventType: null },
+      ]);
     });
 
     it('does not read unrelated transactions when no accounts are eligible', async () => {

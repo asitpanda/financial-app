@@ -43,15 +43,30 @@ export interface TransactionRecord extends Transaction {
   _id?: string;
 }
 
-export interface TransactionListQuery {
+export type TransactionPeriod =
+  | "all"
+  | "custom"
+  | "last7"
+  | "last30"
+  | "lastMonth"
+  | "thisMonth"
+  | "thisYear"
+  | "currentFinancialYear"
+  | "previousFinancialYear";
+
+export interface TransactionScopeQuery {
+  accountId?: number;
+  period?: TransactionPeriod;
+  fromDate?: string;
+  toDate?: string;
+}
+
+export interface TransactionListQuery extends TransactionScopeQuery {
   page: number;
   limit: number;
   search?: string;
-  accountId?: number;
   type?: Transaction["type"];
   categoryId?: number;
-  fromDate?: string;
-  toDate?: string;
   sortBy?: "date" | "amount" | "createdAt";
   sortDirection?: "asc" | "desc";
 }
@@ -60,19 +75,33 @@ export interface TransactionListRow extends TransactionRecord {
   debitAmount: number | null;
   creditAmount: number | null;
   balanceAfter: number | null;
+  accountBalancesAfter: TransactionAccountBalanceAfter[];
+  financialClassification: TransactionFinancialClassification;
+  financialUnavailableReason: string | null;
 }
 
-export interface TransactionPageSummary {
-  totalIncome: number | null;
-  totalExpense: number | null;
-  net: number | null;
-  transactionCount: number;
-  openingBalance: number | null;
-  moneyIn: number | null;
-  moneyOut: number | null;
-  closingBalance: number | null;
-  multiCurrency: boolean;
+export interface TransactionAccountBalance {
+  accountId: number;
+  accountName: string;
+  currency: string | null;
+  balance: number | null;
 }
+
+export interface TransactionAccountBalanceAfter extends TransactionAccountBalance {
+  debitAmount: number | null;
+  creditAmount: number | null;
+}
+
+export type TransactionFinancialClassification =
+  | "ORDINARY_INCOME"
+  | "EXPENSE"
+  | "INVESTMENT_FUNDING"
+  | "INVESTMENT_RECEIPT"
+  | "INSURANCE_PREMIUM"
+  | "INSURANCE_BENEFIT"
+  | "INTERNAL_TRANSFER"
+  | "NON_CASH"
+  | "UNVERIFIED";
 
 export interface TransactionListResponse {
   data: TransactionListRow[];
@@ -83,7 +112,56 @@ export interface TransactionListResponse {
     totalPages: number;
     hasNextPage: boolean;
   };
-  summary: TransactionPageSummary;
+}
+
+export interface TransactionMovementBreakdownItem {
+  key: Exclude<TransactionFinancialClassification, "NON_CASH" | "UNVERIFIED" | "INTERNAL_TRANSFER">
+    | "INCOMING_TRANSFER" | "OUTGOING_TRANSFER";
+  label: string;
+  amount: number | null;
+  percentage: number | null;
+}
+
+export interface TransactionReportingResponse {
+  context: {
+    accountId: number | null;
+    accountIds: number[];
+    currency: string | null;
+    multiCurrency: boolean;
+    from: string;
+    to: string;
+    asOf: string;
+    timezone: string;
+    fiscalYearStartMonth: number;
+    granularity: "DAY" | "MONTH" | "YEAR";
+    availableFrom: string | null;
+    historyQuality: "partial";
+    unavailableReasons: string[];
+  };
+  kpis: {
+    openingBalance: number | null;
+    moneyIn: number | null;
+    moneyOut: number | null;
+    closingBalance: number | null;
+  };
+  netCashMovement: number | null;
+  cashBalanceTrend: Array<{
+    date: string;
+    balance: number | null;
+    position: "opening" | "closing";
+  }>;
+  cashFlowTrend: Array<{
+    key: string;
+    label: string;
+    from: string;
+    to: string;
+    moneyIn: number | null;
+    moneyOut: number | null;
+  }>;
+  financialMovementBreakdown: {
+    moneyIn: TransactionMovementBreakdownItem[];
+    moneyOut: TransactionMovementBreakdownItem[];
+  };
 }
 
 export interface TransactionSavePayload {
